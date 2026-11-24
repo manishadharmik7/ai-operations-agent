@@ -1,21 +1,31 @@
-def get_leave_balance(employee_id):
+from sqlalchemy.orm import Session
+from database import engine , Employee , Ticket
 
-    leave_balance = {
-       "E101": {"Annual Leave": 10, "Sick Leave": 5},
-       "E102": {"Annual Leave": 15, "Sick Leave": 3},
-       "E103": {"Annual Leave": 8, "Sick Leave": 2},
-    }
-    if employee_id in leave_balance:
-        return {"employee_id" : employee_id , "leaves" : leave_balance[employee_id]}
-    return {"error" : f"employees with id {employee_id} not found"}
+def get_leave_balance(employee_id: str) -> dict:
+    
+    with Session(engine) as session:
+        employee = session.get(Employee, employee_id)   # find a row by it's primary key
+        if employee is None:
+            return {"error": f"employee {employee_id} not found"}
+        return {
+            "employee_id": employee.id,
+            "name": employee.name,
+            "annual_leave": employee.annual_leave,
+            "sick_leave": employee.sick_leave
+        }
+    
+def get_ticket_status(ticket_id: int) -> dict:
 
-def get_ticket_status(ticket_id):
+    with Session(engine) as session:
+        ticket = session.get(Ticket,ticket_id)
+        if ticket is None:
+            return {"error" : f"ticket with id {ticket_id} not found"}
+        return {
+            "ticket_id":ticket.id,
+            "description":ticket.description,
+            "category":ticket.category,
+            "status":ticket.status,
+            "priority":ticket.priority
+        }
 
-    ticket_status = {
-        "TICKET001" : "Open",
-        "TICKET002" : "In Progress",
-        "TICKET003" : "Closed",
-    }
-    if ticket_id in ticket_status:
-        return {"ticket_id" : ticket_id , "status" : ticket_status[ticket_id]}
-    return {"error" : f"ticket with id {ticket_id} not found"}
+   

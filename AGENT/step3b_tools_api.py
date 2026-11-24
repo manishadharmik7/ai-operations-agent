@@ -25,9 +25,6 @@ tools = [
         },
     },
     
-    # ← YOUR TURN: write the same block for get_ticket_status
-    #   parameter name: ticket_id, example: TICKET001
-    
     {
         "type" : "function",
         "function" : {
@@ -37,8 +34,8 @@ tools = [
                 "type" : "object",
                 "properties": {
                     "ticket_id": {
-                        "type": "string",
-                        "description": "Ticket ID, for example TICKET001"
+                        "type": "integer",
+                        "description": "Ticket ID number, for example 2"
                     }
                 },
                 "required": ["ticket_id"],
@@ -120,11 +117,13 @@ def run_agent(question: str , max_steps: int=5) -> str:
     return "Sorry, I could not finish this request."    # safety stop
 
 questions = [
-   "How many leave days does E101 have?",
-    "Check leave for E101 and the status of TICKET002",
-    "Hi, who are you?",
-    "What is the leave balance of E999?"
+   "How many leave days does E101 have?" ,
+    "What is the status of ticket 3?" ,
+    "Check leave for E102 and ticket 1" ,
+    "What is the leave balance of E999?" ,
+    "What is the status of ticket 99?"
 ]
+
 
 for question in questions:
     print(f"\n\n Question: {question}")
