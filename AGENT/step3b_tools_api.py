@@ -1,7 +1,7 @@
 import json
 from groq import Groq
 from dotenv import load_dotenv
-from tools import get_leave_balance, get_ticket_status
+from tools import create_ticket, get_leave_balance, get_ticket_status
 
 load_dotenv()
 client = Groq() 
@@ -41,35 +41,55 @@ tools = [
                 "required": ["ticket_id"],
             }
         }
-    }
+    },
+
+    {
+        "type" : "function",
+        "function" : {
+            "name" : "create_ticket",
+            "description" : "Create a new support ticket when an employee reports a problem that IT, HR or Finance must act on. Requires a real employee ID.",
+            "parameters" : {
+                    "type": "object",
+                    "properties": {
+                        "employee_id": {
+                            "type": "string",
+                            "description": "ID of the employee reporting the problem, for example E101. Never invent it." ,
+                        },
+                        "description" : {
+                            "type": "string",
+                            "description": "Short summary of the problem in the employee's words, e.g. 'Laptop screen is broken'",
+                        },
+                        "category" : {
+                            "type": "string",
+                            "enum": ["IT","HR","Finance"],
+                            "description": "Which team should handle it",
+                        },
+                        "priority" : {
+                            "type": "string",
+                            "enum": ['low','medium','high','critical'],  
+                            "description": "critical = many people or a production system blocked; high = one person can't work; medium = work is slowed; low = a question or small request",
+                        }
+                    },
+                    "required": ["employee_id","description","category","priority"],
+                }
+        },
+    },
+
 ]
 
-# def user_tool(question: str) -> str:
-#     messages = [
-#         {"role": "system", "content": "You are an IT/HR helpdesk assistant. Use tools when you need data."},
-#         {"role": "user", "content": question},
-#     ]
-#     response = client.chat.completions.create(
-#         model="openai/gpt-oss-20b",
-#         messages=messages,
-#         tools=tools,
-#         temperature=0,
-#     )
-#     msg = response.choices[0].message
-#     print("content:", msg.content)
-#     print("tool_calls:", msg.tool_calls)
-#     return msg
-
-
-# Name → real Python function (replaces your if/elif)
 TOOL_FUNCTIONS = {
     "get_leave_balance": get_leave_balance,
-    "get_ticket_status": get_ticket_status,                       # (1)
+    "get_ticket_status": get_ticket_status,             
+    "create_ticket": create_ticket
 }
 
 def run_agent(question: str , max_steps: int=5) -> str:
     messages = [
-            {"role": "system", "content": "You are an IT/HR helpdesk assistant. Use tools when you need data."},
+            {
+            "role": "system",  
+            "content":("You are an IT/HR helpdesk assistant. Use tools when you need data. \n"
+              "If you don't know the employee ID, ask for it. Do not invent IDs."
+            )},
             {"role": "user", "content": question},
         ]
     for step in range(max_steps):
@@ -114,14 +134,17 @@ def run_agent(question: str , max_steps: int=5) -> str:
                 "content": json.dumps(result),
             })
 
-    return "Sorry, I could not finish this request."    # safety stop
+    return "Sorry, I could not finish this request."   
 
 questions = [
    "How many leave days does E101 have?" ,
     "What is the status of ticket 3?" ,
     "Check leave for E102 and ticket 1" ,
     "What is the leave balance of E999?" ,
-    "What is the status of ticket 99?"
+    "What is the status of ticket 99?",
+    "I am E102. My laptop screen is broken, I can't work.",  
+    "What is the status of ticket 6?",                        
+    "My VPN is not working",    
 ]
 
 
