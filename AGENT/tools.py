@@ -56,5 +56,3 @@ def get_ticket_status(ticket_id: int) -> dict:
             "status":ticket.status,
             "priority":ticket.priority
         }
-
-   
