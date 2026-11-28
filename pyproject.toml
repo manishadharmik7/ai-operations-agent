@@ -8,5 +8,6 @@ dependencies = [
     "groq>=1.7.0",
     "pydantic>=2.14.3",
     "python-dotenv>=1.2.4",
+    "sentence-transformers>=6.3.0",
     "sqlalchemy>=2.1.9",
 ]
