@@ -1,7 +1,7 @@
 import json
 from groq import Groq
 from dotenv import load_dotenv
-from tools import create_ticket, get_leave_balance, get_ticket_status
+from tools import create_ticket, get_leave_balance, get_ticket_status, search_runbooks
 
 load_dotenv()
 client = Groq() 
@@ -75,20 +75,44 @@ tools = [
         },
     },
 
+    {
+      "type" : "function",
+      "function" : {
+            "name" : "search_runbooks",
+            "description" : "Search the company's IT, HR and Finance runbooks and policies (how-to steps, rules, limits, contact numbers). Use this for any 'how do I…' or policy question. Never answer policy questions from memory.",
+            "parameters" : {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "A short search phrase, for example 'VPN keeps disconnecting'"
+                    }
+                },
+                "required": ["query"],
+            } 
+        }  
+    }
+
 ]
 
 TOOL_FUNCTIONS = {
     "get_leave_balance": get_leave_balance,
     "get_ticket_status": get_ticket_status,             
-    "create_ticket": create_ticket
+    "create_ticket": create_ticket,
+    "search_runbooks": search_runbooks,
 }
 
 def run_agent(question: str , max_steps: int=5) -> str:
     messages = [
             {
             "role": "system",  
-            "content":("You are an IT/HR helpdesk assistant. Use tools when you need data. \n"
-              "If you don't know the employee ID, ask for it. Do not invent IDs."
+            "content": (
+                "You are an IT/HR/Finance helpdesk assistant.\n"
+                "- For how-to, troubleshooting or policy questions, ALWAYS call search_runbooks first.\n"
+                "- Answer ONLY from the runbook results. Do not add or change any details (numbers, priorities, contacts).\n"
+                "- End every runbook-based answer with the source file, e.g. (Source: vpn_issues.md).\n"
+                "- If search_runbooks finds nothing relevant, say you don't know and offer to create a ticket.\n"
+                "- Ask for the employee ID only when a tool needs it (leave balance, creating a ticket). Never invent IDs."
             )},
             {"role": "user", "content": question},
         ]
@@ -102,6 +126,10 @@ def run_agent(question: str , max_steps: int=5) -> str:
         msg = response.choices[0].message
 
         if not msg.tool_calls:
+            if not msg.content:                      # empty answer → ask again
+                print(f" [step {step + 1}] empty answer, asking the model to answer")
+                messages.append({"role": "user", "content": "Please give your final answer to my question."})
+                continue                              # next loop step
             print("No tool calls, returning final answer.")
             return msg.content
 
@@ -137,17 +165,15 @@ def run_agent(question: str , max_steps: int=5) -> str:
     return "Sorry, I could not finish this request."   
 
 questions = [
-   "How many leave days does E101 have?" ,
-    "What is the status of ticket 3?" ,
-    "Check leave for E102 and ticket 1" ,
-    "What is the leave balance of E999?" ,
-    "What is the status of ticket 99?",
-    "I am E102. My laptop screen is broken, I can't work.",  
-    "What is the status of ticket 6?",                        
-    "My VPN is not working",    
+    "My VPN keeps disconnecting, what should I do?",              # RAG → expect "10 hours", vpn_issues.md
+    "How long is a guest wifi code valid?",                       # RAG → expect "24 hours"
+    "I forgot my login",                                          # RAG, no shared words → password_reset.md
+    "I am E101. How many annual leave days do I have, and how many can I carry forward?", # DB + RAG together! → 10 days + 5 days
+    "What is the status of ticket 3?",                            # DB only, should NOT search runbooks
+    "What is Acme's share price today?",                          # no runbook → "I don't know", no invented answer
 ]
-
 
 for question in questions:
     print(f"\n\n Question: {question}")
     print(run_agent(question))
+

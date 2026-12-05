@@ -3,6 +3,11 @@ from database import engine , Employee , Ticket
 from typing import Literal
 from pydantic import BaseModel , ValidationError
 
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).parent.parent / "RAG"))  # let Python find RAG/ files
+from vector_store import search_runbooks as vector_search   # rename to avoid a name clash
+
 class TicketCreate(BaseModel):
     employee_id: str
     description: str
@@ -56,3 +61,12 @@ def get_ticket_status(ticket_id: int) -> dict:
             "status":ticket.status,
             "priority":ticket.priority
         }
+
+MIN_SCORE = 0.3
+
+def search_runbooks(query: str) -> dict:
+    hits = vector_search(query, k=3)
+    hits = [h for h in hits if h['score'] >= MIN_SCORE]
+    if len(hits) == 0:
+        return {"results": [], "message": f"No relevant runbook found."}
+    return {"results": hits}
