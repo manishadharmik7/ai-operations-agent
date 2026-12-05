@@ -1,10 +1,11 @@
 import json
-from groq import Groq
-from dotenv import load_dotenv
+# from groq import Groq
+# from dotenv import load_dotenv
 from tools import create_ticket, get_leave_balance, get_ticket_status, search_runbooks
+from llm_client import client, LLM_MODEL
 
-load_dotenv()
-client = Groq() 
+# load_dotenv()
+# client = Groq() 
 
 tools = [
     {
@@ -118,7 +119,7 @@ def run_agent(question: str , max_steps: int=5) -> str:
         ]
     for step in range(max_steps):
         response = client.chat.completions.create(
-                model="openai/gpt-oss-20b",
+                model=LLM_MODEL,
                 messages=messages,
                 tools=tools,
                 temperature=0,
