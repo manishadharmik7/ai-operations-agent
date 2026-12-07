@@ -103,18 +103,18 @@ TOOL_FUNCTIONS = {
     "search_runbooks": search_runbooks,
 }
 
-def run_agent(question: str , max_steps: int=5) -> str:
-    messages = [
-            {
-            "role": "system",  
-            "content": (
+SYSTEM_PROMPT = (
                 "You are an IT/HR/Finance helpdesk assistant.\n"
                 "- For how-to, troubleshooting or policy questions, ALWAYS call search_runbooks first.\n"
                 "- Answer ONLY from the runbook results. Do not add or change any details (numbers, priorities, contacts).\n"
                 "- End every runbook-based answer with the source file, e.g. (Source: vpn_issues.md).\n"
                 "- If search_runbooks finds nothing relevant, say you don't know and offer to create a ticket.\n"
                 "- Ask for the employee ID only when a tool needs it (leave balance, creating a ticket). Never invent IDs."
-            )},
+            )
+
+def run_agent(question: str , max_steps: int=5) -> str:
+    messages = [
+            {"role": "system","content": SYSTEM_PROMPT},
             {"role": "user", "content": question},
         ]
     for step in range(max_steps):
@@ -174,7 +174,7 @@ questions = [
     "What is Acme's share price today?",                          # no runbook → "I don't know", no invented answer
 ]
 
-for question in questions:
-    print(f"\n\n Question: {question}")
-    print(run_agent(question))
-
+if __name__ == "__main__":
+    for question in questions:
+        print(f"\n\n Question: {question}")
+        print(run_agent(question))
