@@ -2,9 +2,9 @@
 
 A tool-calling AI agent that answers employee IT, HR and Finance requests. It checks real company data, searches company runbooks (RAG) with source citations, creates support tickets, and asks for missing information instead of guessing.
 
-Built **from scratch, step by step, without agent frameworks**, so each part (LLM calls, structured output, tool calling, the agent loop, database access, chunking, embeddings, vector search) is written and understood by hand. Framework versions (LangGraph) come later in the roadmap.
+Built **from scratch, step by step**. Steps 1–5 use **no agent framework**, so each part (LLM calls, structured output, tool calling, the agent loop, database access, chunking, embeddings, vector search) is written and understood by hand. Step 6 then **rebuilds the same agent with LangGraph**, first as a hand-made graph and then with LangGraph's prebuilt components, and compares the approaches.
 
-> **Status:** in progress. Steps 1–5 are done; LangGraph is next.
+> **Status:** in progress. Steps 1–6 are done; conversation memory is next.
 
 ---
 
@@ -59,6 +59,31 @@ QUERY (always):  question → embedding → top-3 chunks (cosine) → score ≥ 
 
 This is **agentic RAG**: the LLM decides *when* to search. A ticket question uses only the database, a how-to question uses only the runbooks, and a question like "How many leave days do I have, and how many can I carry forward?" uses **both** in one answer.
 
+### LangGraph version (Step 6)
+
+The same agent loop, rebuilt as a **state graph**:
+
+```
+START → llm ──route──► tool_calls?    → tools → llm
+                  ├──► empty answer?  → nudge → llm
+                  └──► final answer   → END
+```
+
+- **State:** the message history, with an `operator.add` reducer, so each node returns only its new messages.
+- **Nodes:** `llm` (calls the model with the tools), `tools` (runs the requested tools), `nudge` (asks again when the model returns an empty answer).
+- **Conditional edge:** `route` decides the next node at runtime from the LLM's reply.
+- **Loop limit:** `recursion_limit=10`, with `GraphRecursionError` caught and turned into a polite reply.
+
+The project contains **three versions** of this agent, from most control to least code:
+
+| Version | File | What LangGraph provides |
+|---|---|---|
+| Hand-made graph | `AGENT/step6_langgraph_agent.py` | only `StateGraph`; nodes, routing and message handling are written by hand |
+| Prebuilt components | `AGENT/step6b_prebuilt_agent.py` (`app`) | `MessagesState`, `ToolNode`, `tools_condition`; tool schemas generated from docstrings |
+| One-line agent | `AGENT/step6b_prebuilt_agent.py` (`one_line_app`) | `create_react_agent(model, tools, prompt)` builds the whole ReAct graph |
+
+All three give the same answers. The prebuilt versions are much shorter; the hand-made graph is the easiest place to add custom behaviour (the empty-answer nudge node is an example).
+
 ---
 
 ## Features (done)
@@ -75,6 +100,10 @@ This is **agentic RAG**: the LLM decides *when* to search. A ticket question use
 | 5C | Embeddings (Sentence-Transformers MiniLM), hand-written cosine similarity, semantic search experiment | `RAG/step5c_embeddings.py` |
 | 5D | Persistent ChromaDB vector store: idempotent upsert ingest, metadata, top-k search | `RAG/vector_store.py` |
 | 5E | `search_runbooks` agent tool with a similarity threshold and source citations | `AGENT/tools.py`, `AGENT/step3b_tools_api.py` |
+| 5F | Provider-neutral LLM client: OpenAI SDK pointed at Groq's OpenAI-compatible API, configured from `.env`, with retries | `AGENT/llm_client.py` |
+| 6A | LangGraph agent built by hand: state with a reducer, `llm`/`tools` nodes, conditional routing, recursion limit | `AGENT/step6_langgraph_agent.py` |
+| 6B | Prebuilt LangGraph agents (`ToolNode`, `tools_condition`, `create_react_agent`), tool schemas from docstrings | `AGENT/step6b_prebuilt_agent.py` |
+| 6C | Empty-answer handling as a graph node, with a unit test for the router | `AGENT/step6_langgraph_agent.py` |
 
 ### Tools the agent can use
 
@@ -90,10 +119,11 @@ This is **agentic RAG**: the LLM decides *when* to search. A ticket question use
 - **Validated writes:** LLM-generated arguments are checked with Pydantic (allowed categories and priorities only), and the employee must exist before anything is saved.
 - **No invented IDs:** if the employee ID is missing, the agent asks for it instead of guessing.
 - **Errors, not crashes:** tools return error messages (for example "employee E999 not found"), and the LLM explains them to the user.
-- **Loop limit:** `max_steps` stops the agent if it keeps calling tools.
+- **Loop limit:** `max_steps` (plain loop) and `recursion_limit` (LangGraph) stop the agent if it keeps calling tools.
+- **Safe enum values:** `create_ticket` uses `Literal` types, so the generated tool schema only allows valid categories and priorities.
 - **Grounded answers:** for how-to and policy questions, the system prompt requires answering only from retrieved runbook text and citing the source file.
 - **Similarity threshold:** chunks scoring below 0.3 are dropped, so unrelated questions get "I don't know" instead of an answer built from random text.
-- **No empty replies:** if the model returns an empty answer, the loop asks it again instead of returning nothing.
+- **No empty replies:** if the model returns an empty answer, the agent asks it again (a `nudge` node in the graph version) instead of returning nothing.
 
 ---
 
@@ -123,7 +153,7 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 ## Roadmap (next)
 
 - [x] **Step 5 – RAG:** search company runbooks (chunking, embeddings, ChromaDB) with source citations
-- [ ] **Step 6 – LangGraph:** rebuild the agent loop as a graph with state
+- [x] **Step 6 – LangGraph:** rebuild the agent loop as a graph with state, then compare with prebuilt agents
 - [ ] **Step 7 – Memory:** remember the conversation across turns
 - [ ] **Step 8 – Human-in-the-loop:** ask for approval before write actions (also prevents duplicate tickets)
 - [ ] **Step 9 – FastAPI:** serve the agent as a REST API
@@ -135,7 +165,8 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 ## Tech stack
 
 - **Python 3.11**, managed with **uv**
-- **Groq API:** `openai/gpt-oss-20b` / `openai/gpt-oss-120b`
+- **Groq API:** `openai/gpt-oss-20b` / `openai/gpt-oss-120b`, through the **OpenAI SDK** (OpenAI-compatible endpoint, so the provider is a `.env` setting)
+- **LangGraph** (`StateGraph`, `ToolNode`, `create_react_agent`) and **LangChain** (`langchain-openai` chat model, message types)
 - **Pydantic:** structured output and argument validation
 - **SQLAlchemy 2.0 + SQLite:** employee and ticket data
 - **Sentence-Transformers** (`all-MiniLM-L6-v2`): local embeddings, 384 dimensions
@@ -155,7 +186,10 @@ uv sync
 
 Copy `.env.example` to `.env` and add your Groq API key:
 ```
-GROQ_API_KEY=your_api_key_here
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_API_KEY=your_api_key_here
+LLM_MODEL=openai/gpt-oss-20b
+GROQ_API_KEY=your_api_key_here   # only used by the early scripts (Steps 1–3a), which call the Groq SDK directly
 ```
 
 **3. Create the database with sample data** (run once, from the project root)
@@ -172,7 +206,9 @@ This embeds the runbooks in `data/runbooks/` and saves them to `chroma_db/`. The
 
 **5. Run the agent**
 ```bash
-uv run AGENT/step3b_tools_api.py
+uv run AGENT/step6_langgraph_agent.py     # LangGraph version (hand-made graph)
+uv run AGENT/step6b_prebuilt_agent.py     # prebuilt LangGraph versions, side by side
+uv run AGENT/step3b_tools_api.py          # plain Python loop, no framework
 ```
 
 Run the earlier steps the same way, for example `uv run LLM/step2_classify.py`.

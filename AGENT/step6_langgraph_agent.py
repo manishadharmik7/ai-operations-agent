@@ -54,20 +54,27 @@ def tools_node(state: State) -> dict:
         })
     return {"messages": tool_msgs}
 
+def nudge_node(state: State) -> dict:
+    print(" [nudge] empty answer, asking the model again")
+    return {"messages": [{"role": "user", "content": "Please give your final answer to my question."}]}
+
 def route(state: State) -> str:
     last = state['messages'][-1]
     if "tool_calls" in last:
         return "tools"
+    elif not last["content"].strip():
+        return "nudge"
     else:
         return END
-
 
 graph = StateGraph(State)
 graph.add_node("llm", llm_node)
 graph.add_node("tools", tools_node)
+graph.add_node("nudge", nudge_node)
 graph.add_edge(START, 'llm')
-graph.add_conditional_edges("llm", route, ["tools", END])
+graph.add_conditional_edges("llm", route, ["tools", "nudge", END])
 graph.add_edge("tools", "llm")
+graph.add_edge("nudge", "llm")
 app = graph.compile()
 
 def run_graph_agent(question: str) -> str:
@@ -78,6 +85,11 @@ def run_graph_agent(question: str) -> str:
         return "Sorry, I could not finish this request."
 
 if __name__ == "__main__":
-    for q in questions:
-        print("\nQ:", q)
-        print("A:", run_graph_agent(q))
+    # for q in questions:
+    #     print("\nQ:", q)
+    #     print("A:", run_graph_agent(q))
+    print(route({"messages": [{"role": "assistant", "content": "", "tool_calls": [{"id": "1"}]}]}))  # expect: tools
+    print(route({"messages": [{"role": "assistant", "content": ""}]}))                               # expect: nudge
+    print(route({"messages": [{"role": "assistant", "content": "Here is your answer"}]}))            # expect: __end__
+    print(app.get_graph().draw_mermaid())
+

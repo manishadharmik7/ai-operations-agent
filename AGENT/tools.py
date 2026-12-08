@@ -14,7 +14,19 @@ class TicketCreate(BaseModel):
     category: Literal["IT", "HR", "Finance"]
     priority: Literal["high", "medium","low","critical"]
 
-def create_ticket(employee_id: str, description: str, category: str, priority: str) -> dict:
+def create_ticket(employee_id: str, description: str, 
+                   category: Literal["IT", "HR", "Finance"],
+                  priority: Literal["low", "medium", "high", "critical"]) -> dict:
+    """
+    Create a new support ticket when an employee reports a problem that IT, HR or Finance must act on. Requires a real employee ID.
+
+    Args:
+        employee_id: The employee ID, for example E101. Never invent it.
+        description: Short summary of the problem in the employee's words, e.g. 'Laptop screen is broken'
+        category: The category of the ticket, e.g. 'IT', 'HR', 'Finance'
+        priority: critical = many people or a production system blocked; high = one person can't work; medium = work is slowed; low = a question or small request.
+    """
+    
     #1. Validate the LLM's arguments
     try:
         data= TicketCreate(employee_id=employee_id, description=description,
@@ -36,7 +48,11 @@ def create_ticket(employee_id: str, description: str, category: str, priority: s
         return {"ticket_id": ticket.id, "status":ticket.status, "message": "ticket created"}
 
 def get_leave_balance(employee_id: str) -> dict:
-    
+    """Get the remaining annual and sick leave days for an employee.
+
+    Args:
+        employee_id: The employee ID, for example E101.
+    """
     with Session(engine) as session:
         employee = session.get(Employee, employee_id)   # find a row by it's primary key
         if employee is None:
@@ -49,6 +65,11 @@ def get_leave_balance(employee_id: str) -> dict:
         }
     
 def get_ticket_status(ticket_id: int) -> dict:
+    """Get the status of a ticket.
+    
+    Args:
+        ticket_id: The ticket ID number, for example 2.
+    """
 
     with Session(engine) as session:
         ticket = session.get(Ticket,ticket_id)
@@ -65,6 +86,12 @@ def get_ticket_status(ticket_id: int) -> dict:
 MIN_SCORE = 0.3
 
 def search_runbooks(query: str) -> dict:
+    """
+    Search the company's IT, HR and Finance runbooks and policies (how-to steps, rules, limits, contact numbers). Use this for any 'how do I…' or policy question. Never answer policy questions from memory.
+
+    Args:
+        query: A short search phrase, for example 'VPN keeps disconnecting'
+    """
     hits = vector_search(query, k=3)
     hits = [h for h in hits if h['score'] >= MIN_SCORE]
     if len(hits) == 0:
