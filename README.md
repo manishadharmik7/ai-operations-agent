@@ -4,7 +4,7 @@ A tool-calling AI agent that answers employee IT, HR and Finance requests. It ch
 
 Built **from scratch, step by step**. Steps 1–5 use **no agent framework**, so each part (LLM calls, structured output, tool calling, the agent loop, database access, chunking, embeddings, vector search) is written and understood by hand. Step 6 then **rebuilds the same agent with LangGraph**, first as a hand-made graph and then with LangGraph's prebuilt components, and compares the approaches.
 
-> **Status:** in progress. Steps 1–6 are done; conversation memory is next.
+> **Status:** in progress. Steps 1–7 are done; human approval before write actions is next.
 
 ---
 
@@ -84,6 +84,27 @@ The project contains **three versions** of this agent, from most control to leas
 
 All three give the same answers. The prebuilt versions are much shorter; the hand-made graph is the easiest place to add custom behaviour (the empty-answer nudge node is an example).
 
+### Conversation memory (Step 7)
+
+An LLM remembers nothing between calls, so the agent has to send the history back. Step 7 adds this **without changing the graph**: the same graph is compiled again with a **checkpointer**.
+
+```
+invoke("Hi, I am E101.",           thread_id="user-1")  → state saved under "user-1"
+invoke("How many sick days do I have?", thread_id="user-1")  → history loaded → get_leave_balance("E101")
+invoke("How many sick days do I have?", thread_id="user-2")  → new thread → "Could you provide your employee ID?"
+```
+
+- **Checkpointer:** saves the whole graph state after every step. `SqliteSaver` writes it to `memory.db`, so conversations survive a restart (`InMemorySaver` was used first and loses everything when the program stops).
+- **thread_id:** one id per conversation. Threads are isolated, so one user never sees another user's data. Tested with two users whose turns are mixed.
+- **The reducer makes it work:** saved messages + the new question are joined by `operator.add`, so the LLM sees the full conversation.
+
+**A bug memory introduced, and the fix:** after adding memory, the agent answered a leave-balance question from an **old tool result** stored in the conversation, and invented a citation (`leave_balance.md`, which does not exist). Memory had brought stale data into the prompt. Two system prompt rules fixed it:
+
+- live data (leave balance, ticket status) must always come from a **fresh tool call**, because data can change;
+- a source may only be cited if it appeared in `search_runbooks` results; database answers need no source.
+
+After the fix, the employee ID comes from memory and the number comes from the database.
+
 ---
 
 ## Features (done)
@@ -104,6 +125,7 @@ All three give the same answers. The prebuilt versions are much shorter; the han
 | 6A | LangGraph agent built by hand: state with a reducer, `llm`/`tools` nodes, conditional routing, recursion limit | `AGENT/step6_langgraph_agent.py` |
 | 6B | Prebuilt LangGraph agents (`ToolNode`, `tools_condition`, `create_react_agent`), tool schemas from docstrings | `AGENT/step6b_prebuilt_agent.py` |
 | 6C | Empty-answer handling as a graph node, with a unit test for the router | `AGENT/step6_langgraph_agent.py` |
+| 7 | Conversation memory: SQLite checkpointer, one `thread_id` per conversation, isolation test, prompt rules against stale data and fake citations | `AGENT/step7_memory_agent.py` |
 
 ### Tools the agent can use
 
@@ -120,6 +142,8 @@ All three give the same answers. The prebuilt versions are much shorter; the han
 - **No invented IDs:** if the employee ID is missing, the agent asks for it instead of guessing.
 - **Errors, not crashes:** tools return error messages (for example "employee E999 not found"), and the LLM explains them to the user.
 - **Loop limit:** `max_steps` (plain loop) and `recursion_limit` (LangGraph) stop the agent if it keeps calling tools.
+- **Fresh data, real sources:** with memory on, live data is always fetched again with a tool, and only sources that were actually retrieved can be cited.
+- **Isolated conversations:** each conversation has its own `thread_id`, so memory never leaks between users.
 - **Safe enum values:** `create_ticket` uses `Literal` types, so the generated tool schema only allows valid categories and priorities.
 - **Grounded answers:** for how-to and policy questions, the system prompt requires answering only from retrieved runbook text and citing the source file.
 - **Similarity threshold:** chunks scoring below 0.3 are dropped, so unrelated questions get "I don't know" instead of an answer built from random text.
@@ -154,7 +178,7 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 
 - [x] **Step 5 – RAG:** search company runbooks (chunking, embeddings, ChromaDB) with source citations
 - [x] **Step 6 – LangGraph:** rebuild the agent loop as a graph with state, then compare with prebuilt agents
-- [ ] **Step 7 – Memory:** remember the conversation across turns
+- [x] **Step 7 – Memory:** remember the conversation across turns (and across restarts)
 - [ ] **Step 8 – Human-in-the-loop:** ask for approval before write actions (also prevents duplicate tickets)
 - [ ] **Step 9 – FastAPI:** serve the agent as a REST API
 - [ ] **Step 10–11 – Multi-agent and MCP**
@@ -166,7 +190,7 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 
 - **Python 3.11**, managed with **uv**
 - **Groq API:** `openai/gpt-oss-20b` / `openai/gpt-oss-120b`, through the **OpenAI SDK** (OpenAI-compatible endpoint, so the provider is a `.env` setting)
-- **LangGraph** (`StateGraph`, `ToolNode`, `create_react_agent`) and **LangChain** (`langchain-openai` chat model, message types)
+- **LangGraph** (`StateGraph`, `ToolNode`, `create_react_agent`, `SqliteSaver` checkpointer) and **LangChain** (`langchain-openai` chat model, message types)
 - **Pydantic:** structured output and argument validation
 - **SQLAlchemy 2.0 + SQLite:** employee and ticket data
 - **Sentence-Transformers** (`all-MiniLM-L6-v2`): local embeddings, 384 dimensions
@@ -208,6 +232,7 @@ This embeds the runbooks in `data/runbooks/` and saves them to `chroma_db/`. The
 ```bash
 uv run AGENT/step6_langgraph_agent.py     # LangGraph version (hand-made graph)
 uv run AGENT/step6b_prebuilt_agent.py     # prebuilt LangGraph versions, side by side
+uv run AGENT/step7_memory_agent.py        # multi-turn chat with memory (delete memory.db to reset)
 uv run AGENT/step3b_tools_api.py          # plain Python loop, no framework
 ```
 
