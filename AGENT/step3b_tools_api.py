@@ -109,7 +109,9 @@ SYSTEM_PROMPT = (
                 "- Answer ONLY from the runbook results. Do not add or change any details (numbers, priorities, contacts).\n"
                 "- End every runbook-based answer with the source file, e.g. (Source: vpn_issues.md).\n"
                 "- If search_runbooks finds nothing relevant, say you don't know and offer to create a ticket.\n"
-                "- Ask for the employee ID only when a tool needs it (leave balance, creating a ticket). Never invent IDs."
+                "- Ask for the employee ID only when a tool needs it (leave balance, creating a ticket). Never invent IDs.\n"
+                "- For live data (leave balance, ticket status), ALWAYS call the tool again, even if an earlier answer in the conversation has the value. Data can change.\n"
+                "- Only cite a source file that appeared in search_runbooks results in this conversation. Database answers need no source."
             )
 
 def run_agent(question: str , max_steps: int=5) -> str:
