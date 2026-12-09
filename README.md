@@ -111,14 +111,14 @@ After the fix, the employee ID comes from memory and the number comes from the d
 
 | Step | Feature | File |
 |---|---|---|
-| 1 | First LLM call: system/user roles, temperature, token usage | `LLM/step1_llm_call.py` |
-| 2 | Ticket classification (category, priority, team) with JSON mode, Pydantic validation, retries and few-shot rules | `LLM/step2_classify.py` |
-| 3a | Simple 3-stage tool agent: LLM picks a tool → code runs it → LLM writes the reply | `AGENT/step3_tool_agent.py` |
+| 1 | First LLM call: system/user roles, temperature, token usage | `learning/step1_llm_call.py` |
+| 2 | Ticket classification (category, priority, team) with JSON mode, Pydantic validation, retries and few-shot rules | `learning/step2_classify.py` |
+| 3a | Simple 3-stage tool agent: LLM picks a tool → code runs it → LLM writes the reply | `learning/step3_tool_agent.py` |
 | 3b | Official tool calling: JSON tool schemas, function registry, multi-tool agent loop | `AGENT/step3b_tools_api.py` |
 | 4 | SQLite database (SQLAlchemy ORM): read tools + a validated `create_ticket` write tool | `AGENT/database.py`, `AGENT/tools.py`, `AGENT/seed.py` |
 | 5A | Knowledge base: 11 IT/HR/Finance runbooks (synthetic, with unique details to verify answers come from retrieval) | `data/runbooks/` |
-| 5B | Document loader + hand-written sliding-window chunking with overlap | `RAG/step5b_chunking.py` |
-| 5C | Embeddings (Sentence-Transformers MiniLM), hand-written cosine similarity, semantic search experiment | `RAG/step5c_embeddings.py` |
+| 5B | Document loader + hand-written sliding-window chunking with overlap | `RAG/chunking.py` |
+| 5C | Embeddings (Sentence-Transformers MiniLM), hand-written cosine similarity, semantic search experiment | `learning/step5c_embeddings.py` |
 | 5D | Persistent ChromaDB vector store: idempotent upsert ingest, metadata, top-k search | `RAG/vector_store.py` |
 | 5E | `search_runbooks` agent tool with a similarity threshold and source citations | `AGENT/tools.py`, `AGENT/step3b_tools_api.py` |
 | 5F | Provider-neutral LLM client: OpenAI SDK pointed at Groq's OpenAI-compatible API, configured from `.env`, with retries | `AGENT/llm_client.py` |
@@ -186,6 +186,29 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 
 ---
 
+## Project structure
+
+```
+AGENT/                       the agent
+  llm_client.py              LLM connection (provider, model and key from .env)
+  tools.py                   the 4 tools the agent can call
+  database.py, seed.py       SQLite models and sample data
+  step3b_tools_api.py        agent v1: plain Python tool loop (also holds the system prompt)
+  step6_langgraph_agent.py   agent v2: hand-made LangGraph graph
+  step6b_prebuilt_agent.py   agent v2b: the same with prebuilt LangGraph components
+  step7_memory_agent.py      agent v3: v2 + conversation memory  ← the newest version
+RAG/                         runbook search
+  chunking.py                load and chunk the runbooks
+  vector_store.py            embeddings + ChromaDB ingest and search
+data/runbooks/               the knowledge base (11 markdown files)
+learning/                    earlier exercises that the agent does not use
+                             (first LLM call, classifier, toy graph, embedding experiments)
+```
+
+The `step*` agent files are kept on purpose: each version builds on the previous one, so the history of the design stays readable. They will be merged into one clean application package when the agent is served through FastAPI.
+
+---
+
 ## Tech stack
 
 - **Python 3.11**, managed with **uv**
@@ -236,4 +259,4 @@ uv run AGENT/step7_memory_agent.py        # multi-turn chat with memory (delete 
 uv run AGENT/step3b_tools_api.py          # plain Python loop, no framework
 ```
 
-Run the earlier steps the same way, for example `uv run LLM/step2_classify.py`.
+Run the earlier steps the same way, for example `uv run learning/step2_classify.py`.

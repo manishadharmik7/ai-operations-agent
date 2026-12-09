@@ -1,7 +1,7 @@
 from pathlib import Path
 import chromadb
 from sentence_transformers import SentenceTransformer
-from step5b_chunking import load_runbooks , build_chunks , RUNBOOK_DIR , CHUNK_SIZE , OVERLAP
+from chunking import load_runbooks , build_chunks , RUNBOOK_DIR , CHUNK_SIZE , OVERLAP
 
 DB_DIR = Path(__file__).parent.parent / "chroma_db"
 COLLECTION_NAME = 'runbooks'

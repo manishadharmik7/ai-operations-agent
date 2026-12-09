@@ -1,6 +1,9 @@
+import sys
+from pathlib import Path
 import numpy as np
 from sentence_transformers import SentenceTransformer , util
-from step5b_chunking import load_runbooks , build_chunks , RUNBOOK_DIR , CHUNK_SIZE , OVERLAP
+sys.path.append(str(Path(__file__).parent.parent / "RAG"))  # let Python find RAG/ files
+from chunking import load_runbooks , build_chunks , RUNBOOK_DIR , CHUNK_SIZE , OVERLAP
 
 MODEL_NAME = "sentence-transformers/all-MiniLM-L6-v2"
 
