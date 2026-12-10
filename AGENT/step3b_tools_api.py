@@ -69,6 +69,10 @@ tools = [
                             "type": "string",
                             "enum": ['low','medium','high','critical'],  
                             "description": "critical = many people or a production system blocked; high = one person can't work; medium = work is slowed; low = a question or small request",
+                        },
+                         "new_problem" : {
+                            "type": "boolean",
+                            "description": "Set to true only after you checked the open tickets and the user's problem is different from all of them.",
                         }
                     },
                     "required": ["employee_id","description","category","priority"],

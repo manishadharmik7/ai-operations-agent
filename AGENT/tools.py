@@ -2,6 +2,8 @@ from sqlalchemy.orm import Session
 from database import engine , Employee , Ticket
 from typing import Literal
 from pydantic import BaseModel , ValidationError
+from sqlalchemy import select
+
 
 import sys
 from pathlib import Path
@@ -15,8 +17,10 @@ class TicketCreate(BaseModel):
     priority: Literal["high", "medium","low","critical"]
 
 def create_ticket(employee_id: str, description: str, 
-                   category: Literal["IT", "HR", "Finance"],
-                  priority: Literal["low", "medium", "high", "critical"]) -> dict:
+                    category: Literal["IT", "HR", "Finance"],
+                    priority: Literal["low", "medium", "high", "critical"],
+                    new_problem: bool = False) -> dict:
+
     """
     Create a new support ticket when an employee reports a problem that IT, HR or Finance must act on. Requires a real employee ID.
 
@@ -25,6 +29,7 @@ def create_ticket(employee_id: str, description: str,
         description: Short summary of the problem in the employee's words, e.g. 'Laptop screen is broken'
         category: The category of the ticket, e.g. 'IT', 'HR', 'Finance'
         priority: critical = many people or a production system blocked; high = one person can't work; medium = work is slowed; low = a question or small request.
+        new_problem: Set to true only after you checked the open tickets and the user's problem is different from all of them.
     """
     
     #1. Validate the LLM's arguments
@@ -38,6 +43,18 @@ def create_ticket(employee_id: str, description: str,
         # 2. Does the employee exist?
         if session.get(Employee,data.employee_id) is None:
             return {"error": f"employee {data.employee_id} not found"}
+
+        # 2b. Is there already an OPEN ticket for this employee in this category?
+        open_tickets = find_open_tickets(data.employee_id, data.category)
+        
+        if open_tickets and not new_problem:
+            return {
+                "possible_duplicate": True,
+                "open_tickets": open_tickets,
+                "message": "No ticket was created. Compare the user's problem with these open tickets. "
+                           "If it is the same problem, give the user the existing ticket id. "
+                           "If it is different, call create_ticket again with new_problem=true.",
+            }
 
         # 3. Save the ticket
         ticket = Ticket(employee_id=data.employee_id,description=data.description,
@@ -97,3 +114,14 @@ def search_runbooks(query: str) -> dict:
     if len(hits) == 0:
         return {"results": [], "message": f"No relevant runbook found."}
     return {"results": hits}
+
+def find_open_tickets(employee_id: str , category: str) -> list[dict]:
+    """Return the employee's OPEN tickets in this category (read-only)."""
+    with Session(engine) as session:
+        query = select(Ticket).where(
+                    Ticket.employee_id == employee_id,
+                    Ticket.category == category,
+                    Ticket.status == 'open'
+                )  
+        tickets = session.scalars(query).all()
+        return [{"id": t.id, "description": t.description} for t in tickets]
