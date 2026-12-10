@@ -27,9 +27,16 @@ REJECTED_MESSAGE = (
     "Tell the user the ticket was not created, and they can ask again if they change their mind."
 )
 
-
 class State(TypedDict):
     messages: Annotated[list, operator.add]
+
+
+def id_was_given(employee_id: str, messages: list) -> bool:
+    """True if the user typed this employee ID in any of their own messages."""
+    for msg in messages:
+        if msg["role"] == "user" and employee_id.lower() in msg["content"].lower():
+            return True
+    return False
 
 
 # ---------- nodes ----------
@@ -62,9 +69,16 @@ def tools_node(state: State) -> dict:
     tool_msgs = []
     for tc in last["tool_calls"]:
         name = tc["function"]["name"]
-        args = tc["function"]["arguments"]
+        args = json.loads(tc["function"]["arguments"])
         print(f" [tool] {name} ({args})")
-        result = TOOL_FUNCTIONS[name](**json.loads(args))
+        employee_id = args.get("employee_id")   
+
+        if employee_id and not id_was_given(employee_id, state["messages"]):
+            print(f" [guard] blocked invented ID {employee_id}") 
+            result = {"error": "The user has not given this employee ID. "
+                "Ask the user for their employee ID. Do not guess."}
+        else:
+            result = TOOL_FUNCTIONS[name](**args)
         tool_msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(result)})
     return {"messages": tool_msgs}
 
@@ -130,7 +144,6 @@ def build_graph() -> StateGraph:
     graph.add_edge("tools", "llm")
     graph.add_edge("nudge", "llm")
     return graph
-
 
 conn = sqlite3.connect(MEMORY_DB, check_same_thread=False)
 agent = build_graph().compile(checkpointer=SqliteSaver(conn))
