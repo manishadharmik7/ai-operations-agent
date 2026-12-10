@@ -1,8 +1,11 @@
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parents[2]))  # project root, so "import app" works
 import json
 # from groq import Groq
 # from dotenv import load_dotenv
-from tools import create_ticket, get_leave_balance, get_ticket_status, search_runbooks
-from llm_client import client, LLM_MODEL
+from app.tools import create_ticket, get_leave_balance, get_ticket_status, search_runbooks
+from app.llm_client import client, LLM_MODEL
 
 # load_dotenv()
 # client = Groq() 

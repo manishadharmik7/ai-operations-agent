@@ -1,10 +1,13 @@
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parents[2]))  # project root, so "import app" works
 from langchain_core.messages import HumanMessage , SystemMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from langgraph.graph import StateGraph, MessagesState, START
 from langgraph.prebuilt import ToolNode, create_react_agent, tools_condition
 
-from llm_client import chat_model
-from tools import get_leave_balance, get_ticket_status ,create_ticket, search_runbooks
+from app.llm_client import chat_model
+from app.tools import get_leave_balance, get_ticket_status ,create_ticket, search_runbooks
 from step3b_tools_api  import SYSTEM_PROMPT
 
 TOOLS = [ get_leave_balance, get_ticket_status ,create_ticket, search_runbooks]

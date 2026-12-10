@@ -78,9 +78,9 @@ The project contains **three versions** of this agent, from most control to leas
 
 | Version | File | What LangGraph provides |
 |---|---|---|
-| Hand-made graph | `AGENT/step6_langgraph_agent.py` | only `StateGraph`; nodes, routing and message handling are written by hand |
-| Prebuilt components | `AGENT/step6b_prebuilt_agent.py` (`app`) | `MessagesState`, `ToolNode`, `tools_condition`; tool schemas generated from docstrings |
-| One-line agent | `AGENT/step6b_prebuilt_agent.py` (`one_line_app`) | `create_react_agent(model, tools, prompt)` builds the whole ReAct graph |
+| Hand-made graph | `learning/agent_versions/step6_langgraph_agent.py` | only `StateGraph`; nodes, routing and message handling are written by hand |
+| Prebuilt components | `learning/agent_versions/step6b_prebuilt_agent.py` (`app`) | `MessagesState`, `ToolNode`, `tools_condition`; tool schemas generated from docstrings |
+| One-line agent | `learning/agent_versions/step6b_prebuilt_agent.py` (`one_line_app`) | `create_react_agent(model, tools, prompt)` builds the whole ReAct graph |
 
 All three give the same answers. The prebuilt versions are much shorter; the hand-made graph is the easiest place to add custom behaviour (the empty-answer nudge node is an example).
 
@@ -105,6 +105,44 @@ invoke("How many sick days do I have?", thread_id="user-2")  → new thread → 
 
 After the fix, the employee ID comes from memory and the number comes from the database.
 
+### Human approval before write actions (Step 8)
+
+Reading data is safe; creating a ticket is not, because a wrong or duplicate ticket reaches a real team. Step 8 adds a **human-in-the-loop** step: the graph pauses before `create_ticket` and waits for a person to approve it.
+
+```
+START → llm ──route──► create_ticket?  → approval ──yes──► tools → llm
+                  │                              └──no───► llm   (told "the user declined")
+                  ├──► other tool calls → tools → llm
+                  ├──► empty answer     → nudge → llm
+                  └──► final answer     → END
+```
+
+- **Pause:** the `approval` node calls `interrupt()`. The graph stops, the checkpointer saves the state to `memory.db`, and `invoke()` returns with an `__interrupt__` payload: the tool name, its arguments, and the employee's open tickets in that category.
+- **Resume:** the program asks the human, then calls `invoke(Command(resume=answer), config)` with the **same `thread_id`**. LangGraph reloads the saved state and re-runs the `approval` node, where `interrupt()` now returns the answer. No extra LLM call is needed for the pause or the resume.
+- **Yes:** `Command(goto="tools")`, so the ticket is created.
+- **No (or anything that is not "yes"):** no tool runs. The node adds one `tool` message **for every `tool_call_id`** ("The user declined. The ticket was NOT created...") and goes back to `llm`, which explains it to the user. Every tool call needs a tool answer, or the next LLM request fails. Treating unclear answers as "no" is the fail-safe choice.
+- **Several pauses:** the program resumes in a `while` loop, so a second approval in the same request is handled too.
+
+Example (real output):
+```
+Create the ticket?
+  create_ticket {'category': 'IT', 'description': 'Laptop screen is still broken', 'employee_id': 'E102', 'priority': 'high', ...}
+  ⚠ already open in this category:
+     #6  Laptop screen is broken, cannot work.
+     #8  Laptop screen is broken and I can't work
+Create this ticket? (yes/no): no
+
+Final answer: I'm sorry, but the ticket was not created. If you'd like to try again, just let me know.
+```
+
+**Duplicate tickets: three designs, found by testing.** The same broken laptop had produced three tickets, so a duplicate check was added. It took three versions:
+
+1. **Code rule: same employee + same category = duplicate.** Testing showed it was too strict: "laptop still broken" was blocked by an unrelated open ticket, "Network Lost". One person can have two real IT problems.
+2. **The tool returns all open tickets in the category, and the LLM compares the descriptions.** A `new_problem` flag lets the LLM create the ticket when the problem is different. Testing showed the LLM set `new_problem=true` on its **first** call, without looking, so the check was skipped.
+3. **The open tickets are shown to the human on the approval card.** The tool still checks, but the final decision is made by the person, who can see `#8 Laptop screen is broken` and say no. The LLM cannot skip this step.
+
+The lesson: a rule in a prompt or a tool description is a **request**; a rule in code, or a human check the model cannot skip, is a **guarantee**. The agent now has three layers: validation in code, the LLM's judgement, and human approval.
+
 ---
 
 ## Features (done)
@@ -114,18 +152,19 @@ After the fix, the employee ID comes from memory and the number comes from the d
 | 1 | First LLM call: system/user roles, temperature, token usage | `learning/step1_llm_call.py` |
 | 2 | Ticket classification (category, priority, team) with JSON mode, Pydantic validation, retries and few-shot rules | `learning/step2_classify.py` |
 | 3a | Simple 3-stage tool agent: LLM picks a tool → code runs it → LLM writes the reply | `learning/step3_tool_agent.py` |
-| 3b | Official tool calling: JSON tool schemas, function registry, multi-tool agent loop | `AGENT/step3b_tools_api.py` |
-| 4 | SQLite database (SQLAlchemy ORM): read tools + a validated `create_ticket` write tool | `AGENT/database.py`, `AGENT/tools.py`, `AGENT/seed.py` |
+| 3b | Official tool calling: JSON tool schemas, function registry, multi-tool agent loop | `learning/agent_versions/step3b_tools_api.py` |
+| 4 | SQLite database (SQLAlchemy ORM): read tools + a validated `create_ticket` write tool | `app/database.py`, `app/tools.py`, `app/seed.py` |
 | 5A | Knowledge base: 11 IT/HR/Finance runbooks (synthetic, with unique details to verify answers come from retrieval) | `data/runbooks/` |
-| 5B | Document loader + hand-written sliding-window chunking with overlap | `RAG/chunking.py` |
+| 5B | Document loader + hand-written sliding-window chunking with overlap | `app/rag/chunking.py` |
 | 5C | Embeddings (Sentence-Transformers MiniLM), hand-written cosine similarity, semantic search experiment | `learning/step5c_embeddings.py` |
-| 5D | Persistent ChromaDB vector store: idempotent upsert ingest, metadata, top-k search | `RAG/vector_store.py` |
-| 5E | `search_runbooks` agent tool with a similarity threshold and source citations | `AGENT/tools.py`, `AGENT/step3b_tools_api.py` |
-| 5F | Provider-neutral LLM client: OpenAI SDK pointed at Groq's OpenAI-compatible API, configured from `.env`, with retries | `AGENT/llm_client.py` |
-| 6A | LangGraph agent built by hand: state with a reducer, `llm`/`tools` nodes, conditional routing, recursion limit | `AGENT/step6_langgraph_agent.py` |
-| 6B | Prebuilt LangGraph agents (`ToolNode`, `tools_condition`, `create_react_agent`), tool schemas from docstrings | `AGENT/step6b_prebuilt_agent.py` |
-| 6C | Empty-answer handling as a graph node, with a unit test for the router | `AGENT/step6_langgraph_agent.py` |
-| 7 | Conversation memory: SQLite checkpointer, one `thread_id` per conversation, isolation test, prompt rules against stale data and fake citations | `AGENT/step7_memory_agent.py` |
+| 5D | Persistent ChromaDB vector store: idempotent upsert ingest, metadata, top-k search | `app/rag/vector_store.py` |
+| 5E | `search_runbooks` agent tool with a similarity threshold and source citations | `app/tools.py`, `learning/agent_versions/step3b_tools_api.py` |
+| 5F | Provider-neutral LLM client: OpenAI SDK pointed at Groq's OpenAI-compatible API, configured from `.env`, with retries | `app/llm_client.py` |
+| 6A | LangGraph agent built by hand: state with a reducer, `llm`/`tools` nodes, conditional routing, recursion limit | `learning/agent_versions/step6_langgraph_agent.py` |
+| 6B | Prebuilt LangGraph agents (`ToolNode`, `tools_condition`, `create_react_agent`), tool schemas from docstrings | `learning/agent_versions/step6b_prebuilt_agent.py` |
+| 6C | Empty-answer handling as a graph node, with a unit test for the router | `learning/agent_versions/step6_langgraph_agent.py` |
+| 7 | Conversation memory: SQLite checkpointer, one `thread_id` per conversation, isolation test, prompt rules against stale data and fake citations | `learning/agent_versions/step7_memory_agent.py`, final: `app/agent.py` |
+| 8 | Human approval before `create_ticket`: `interrupt()` + `Command(resume=...)`, reject path with a tool message per tool call, open tickets shown on the approval card, duplicate-ticket check | `learning/agent_versions/step8_approval_agent.py`, final: `app/agent.py`, `app/cli.py` |
 
 ### Tools the agent can use
 
@@ -133,11 +172,13 @@ After the fix, the employee ID comes from memory and the number comes from the d
 |---|---|---|
 | `get_leave_balance(employee_id)` | Read | Annual and sick leave left for an employee |
 | `get_ticket_status(ticket_id)` | Read | Status, priority and category of a ticket |
-| `create_ticket(employee_id, description, category, priority)` | **Write** | Creates a ticket after validation |
+| `create_ticket(employee_id, description, category, priority, new_problem=False)` | **Write** | Creates a ticket after validation, a duplicate check and **human approval** |
 | `search_runbooks(query)` | Read (RAG) | Top matching runbook chunks with source file and similarity score |
 
 ### Safety and reliability
 
+- **Human approval for writes:** the graph pauses before `create_ticket`; nothing is written until a person types "yes". Any other answer counts as "no".
+- **Duplicate check:** before a ticket is saved, the employee's open tickets in the same category are checked, and they are also shown to the human on the approval card.
 - **Validated writes:** LLM-generated arguments are checked with Pydantic (allowed categories and priorities only), and the employee must exist before anything is saved.
 - **No invented IDs:** if the employee ID is missing, the agent asks for it instead of guessing.
 - **Errors, not crashes:** tools return error messages (for example "employee E999 not found"), and the LLM explains them to the user.
@@ -179,7 +220,7 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 - [x] **Step 5 – RAG:** search company runbooks (chunking, embeddings, ChromaDB) with source citations
 - [x] **Step 6 – LangGraph:** rebuild the agent loop as a graph with state, then compare with prebuilt agents
 - [x] **Step 7 – Memory:** remember the conversation across turns (and across restarts)
-- [ ] **Step 8 – Human-in-the-loop:** ask for approval before write actions (also prevents duplicate tickets)
+- [x] **Step 8 – Human-in-the-loop:** ask for approval before write actions (also prevents duplicate tickets)
 - [ ] **Step 9 – FastAPI:** serve the agent as a REST API
 - [ ] **Step 10–11 – Multi-agent and MCP**
 - [ ] **Step 12 – Evaluation and tracing**
@@ -189,23 +230,28 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 ## Project structure
 
 ```
-AGENT/                       the agent
+app/                         the application
+  cli.py                     terminal chat: memory + approval prompts   ← start here
+  agent.py                   the final LangGraph graph (llm, tools, nudge, approval) + SQLite memory
+  prompts.py                 system prompt and the tool schemas the LLM sees
+  tools.py                   the 4 tools + the tool registry + find_open_tickets helper
   llm_client.py              LLM connection (provider, model and key from .env)
-  tools.py                   the 4 tools the agent can call
   database.py, seed.py       SQLite models and sample data
-  step3b_tools_api.py        agent v1: plain Python tool loop (also holds the system prompt)
-  step6_langgraph_agent.py   agent v2: hand-made LangGraph graph
-  step6b_prebuilt_agent.py   agent v2b: the same with prebuilt LangGraph components
-  step7_memory_agent.py      agent v3: v2 + conversation memory  ← the newest version
-RAG/                         runbook search
-  chunking.py                load and chunk the runbooks
-  vector_store.py            embeddings + ChromaDB ingest and search
+  rag/
+    chunking.py              load and chunk the runbooks
+    vector_store.py          embeddings + ChromaDB ingest and search
 data/runbooks/               the knowledge base (11 markdown files)
-learning/                    earlier exercises that the agent does not use
-                             (first LLM call, classifier, toy graph, embedding experiments)
+learning/                    exercises and earlier versions; the app does not import them
+  agent_versions/            the agent as it grew, one file per step:
+    step3b_tools_api.py        v1: plain Python tool loop
+    step6_langgraph_agent.py   v2: hand-made LangGraph graph
+    step6b_prebuilt_agent.py   v2b: the same with prebuilt LangGraph components
+    step7_memory_agent.py      v3: + conversation memory
+    step8_approval_agent.py    v4: + human approval  (merged into app/agent.py)
+  step1_llm_call.py, step2_classify.py, ...   first LLM call, classifier, toy graph, embeddings
 ```
 
-The `step*` agent files are kept on purpose: each version builds on the previous one, so the history of the design stays readable. They will be merged into one clean application package when the agent is served through FastAPI.
+The `learning/agent_versions/` files are kept on purpose, so the history of the design stays readable: each one builds on the previous version. The final code lives in `app/`, which is a Python package, so its modules import each other as `app.tools`, `app.agent`, and so on.
 
 ---
 
@@ -213,7 +259,7 @@ The `step*` agent files are kept on purpose: each version builds on the previous
 
 - **Python 3.11**, managed with **uv**
 - **Groq API:** `openai/gpt-oss-20b` / `openai/gpt-oss-120b`, through the **OpenAI SDK** (OpenAI-compatible endpoint, so the provider is a `.env` setting)
-- **LangGraph** (`StateGraph`, `ToolNode`, `create_react_agent`, `SqliteSaver` checkpointer) and **LangChain** (`langchain-openai` chat model, message types)
+- **LangGraph** (`StateGraph`, `ToolNode`, `create_react_agent`, `SqliteSaver` checkpointer, `interrupt` / `Command` for human approval) and **LangChain** (`langchain-openai` chat model, message types)
 - **Pydantic:** structured output and argument validation
 - **SQLAlchemy 2.0 + SQLite:** employee and ticket data
 - **Sentence-Transformers** (`all-MiniLM-L6-v2`): local embeddings, 384 dimensions
@@ -241,22 +287,29 @@ GROQ_API_KEY=your_api_key_here   # only used by the early scripts (Steps 1–3a)
 
 **3. Create the database with sample data** (run once, from the project root)
 ```bash
-uv run AGENT/seed.py
+uv run python -m app.seed
 ```
 This creates `helpdesk.db` with 3 employees (E101, E102, E103) and 5 tickets. To start fresh, delete `helpdesk.db` and run it again.
 
 **4. Build the runbook vector store** (run once, and again after editing runbooks)
 ```bash
-uv run RAG/vector_store.py
+uv run python -m app.rag.vector_store
 ```
 This embeds the runbooks in `data/runbooks/` and saves them to `chroma_db/`. The first run downloads the embedding model (~90 MB).
 
-**5. Run the agent**
+**5. Chat with the agent**
 ```bash
-uv run AGENT/step6_langgraph_agent.py     # LangGraph version (hand-made graph)
-uv run AGENT/step6b_prebuilt_agent.py     # prebuilt LangGraph versions, side by side
-uv run AGENT/step7_memory_agent.py        # multi-turn chat with memory (delete memory.db to reset)
-uv run AGENT/step3b_tools_api.py          # plain Python loop, no framework
+uv run python -m app.cli
 ```
+Ask questions in the terminal. The agent remembers the conversation, and asks you to type `yes` before it creates a ticket. Type `exit` to quit. Conversations are saved in `memory.db` (delete it to reset).
 
-Run the earlier steps the same way, for example `uv run learning/step2_classify.py`.
+`python -m` runs a module inside the `app` package, so always start it from the project root.
+
+**Earlier versions** (kept for learning, run from the project root):
+```bash
+uv run learning/agent_versions/step8_approval_agent.py   # v4: one fixed question + approval
+uv run learning/agent_versions/step6_langgraph_agent.py  # v2: hand-made graph
+uv run learning/agent_versions/step6b_prebuilt_agent.py  # v2b: prebuilt LangGraph versions
+uv run learning/agent_versions/step3b_tools_api.py       # v1: plain Python loop, no framework
+uv run learning/step2_classify.py                        # early exercises
+```

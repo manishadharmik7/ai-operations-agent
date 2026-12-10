@@ -1,14 +1,11 @@
 from sqlalchemy.orm import Session
-from database import engine , Employee , Ticket
+from app.database import engine , Employee , Ticket
 from typing import Literal
 from pydantic import BaseModel , ValidationError
 from sqlalchemy import select
 
 
-import sys
-from pathlib import Path
-sys.path.append(str(Path(__file__).parent.parent / "RAG"))  # let Python find RAG/ files
-from vector_store import search_runbooks as vector_search   # rename to avoid a name clash
+from app.rag.vector_store import search_runbooks as vector_search   # rename to avoid a name clash
 
 class TicketCreate(BaseModel):
     employee_id: str
@@ -125,3 +122,12 @@ def find_open_tickets(employee_id: str , category: str) -> list[dict]:
                 )  
         tickets = session.scalars(query).all()
         return [{"id": t.id, "description": t.description} for t in tickets]
+
+
+# Tool name (as the LLM writes it) → the Python function to run (moved from step3b_tools_api.py)
+TOOL_FUNCTIONS = {
+    "get_leave_balance": get_leave_balance,
+    "get_ticket_status": get_ticket_status,
+    "create_ticket": create_ticket,
+    "search_runbooks": search_runbooks,
+}

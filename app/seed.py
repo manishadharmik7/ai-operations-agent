@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from database import engine , init_db , Employee , Ticket
+from app.database import engine , init_db , Employee , Ticket
 
 init_db()
 

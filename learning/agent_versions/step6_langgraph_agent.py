@@ -1,9 +1,12 @@
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parents[2]))  # project root, so "import app" works
 import operator
 import json
 from typing import Annotated, TypedDict
 from langgraph.graph import StateGraph, START, END
 from langgraph.errors import GraphRecursionError     # add at the top
-from llm_client import client, LLM_MODEL
+from app.llm_client import client, LLM_MODEL
 from step3b_tools_api import tools , SYSTEM_PROMPT , TOOL_FUNCTIONS , questions
 
 class State(TypedDict):

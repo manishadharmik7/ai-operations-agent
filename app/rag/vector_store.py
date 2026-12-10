@@ -1,9 +1,9 @@
 from pathlib import Path
 import chromadb
 from sentence_transformers import SentenceTransformer
-from chunking import load_runbooks , build_chunks , RUNBOOK_DIR , CHUNK_SIZE , OVERLAP
+from app.rag.chunking import load_runbooks , build_chunks , RUNBOOK_DIR , CHUNK_SIZE , OVERLAP
 
-DB_DIR = Path(__file__).parent.parent / "chroma_db"
+DB_DIR = Path(__file__).resolve().parents[2] / "chroma_db"   # project root / chroma_db
 COLLECTION_NAME = 'runbooks'
 MODEL_NAME =  "sentence-transformers/all-MiniLM-L6-v2"
 

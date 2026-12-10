@@ -1,3 +1,6 @@
+import sys
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parents[2]))  # project root, so "import app" works
 import json
 import sqlite3
 from langgraph.graph import StateGraph , START , END
@@ -6,7 +9,7 @@ from langgraph.types import interrupt , Command
 from typing import Literal
 
 from step6_langgraph_agent import State , llm_node , tools_node , nudge_node
-from tools import find_open_tickets
+from app.tools import find_open_tickets
 
 def approval_node(state: State) -> Command[Literal["tools", "llm"]]:
     last = state['messages'][-1]

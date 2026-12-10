@@ -1,6 +1,6 @@
 from pathlib import Path
 
-RUNBOOK_DIR = Path(__file__).parent.parent / "data" / "runbooks"
+RUNBOOK_DIR = Path(__file__).resolve().parents[2] / "data" / "runbooks"   # project root / data / runbooks
 CHUNK_SIZE = 300
 OVERLAP = 50
 
