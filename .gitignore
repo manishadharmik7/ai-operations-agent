@@ -15,4 +15,6 @@ wheels/
 *.sqlite3
 chroma_db/
 
+*.db-shm
+*.db-wal
 
