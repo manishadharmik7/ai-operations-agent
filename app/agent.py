@@ -20,12 +20,14 @@ from langgraph.types import Command, interrupt
 from app.llm_client import LLM_MODEL, client
 from app.prompts import SYSTEM_PROMPT, TOOL_SCHEMAS
 from app.tools import TOOL_FUNCTIONS, find_open_tickets
+from langchain_core.runnables import RunnableConfig
 
 MEMORY_DB = "memory.db"
 REJECTED_MESSAGE = (
     "The user declined. The ticket was NOT created. Do not call create_ticket again for this request. "
     "Tell the user the ticket was not created, and they can ask again if they change their mind."
 )
+
 
 class State(TypedDict):
     messages: Annotated[list, operator.add]
@@ -38,11 +40,30 @@ def id_was_given(employee_id: str, messages: list) -> bool:
             return True
     return False
 
+def id_problem(employee_id: str , state: State , config: RunnableConfig) -> str | None:
+    """Return an error message if this employee_id is not allowed, else None."""
+    logged_in = config["configurable"].get("employee_id")    # None in the CLI
+    if logged_in:
+        if employee_id.upper() != logged_in:
+            return f"You can only access your own data (logged in as {logged_in})."
+        else:
+            return None
+
+    if not id_was_given(employee_id, state['messages']):
+        return "The user has not given this employee ID. Ask the user for their employee ID. Do not guess."
+    return None
 
 # ---------- nodes ----------
 
-def llm_node(state: State) -> dict:
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + state["messages"]
+def llm_node(state: State, config: RunnableConfig) -> dict:
+    system = SYSTEM_PROMPT
+    logged_in = config["configurable"].get("employee_id")
+
+    if logged_in:
+        system += (f"\n- The user is logged in as employee {logged_in}. "
+                   "Use this ID for their own data and never ask for it.")
+
+    messages = [{"role": "system", "content": system}] + state["messages"]
     response = client.chat.completions.create(
         model=LLM_MODEL,
         messages=messages,
@@ -64,7 +85,7 @@ def llm_node(state: State) -> dict:
     return {"messages": [assistant_msg]}
 
 
-def tools_node(state: State) -> dict:
+def tools_node(state: State , config: RunnableConfig) -> dict:
     last = state["messages"][-1]
     tool_msgs = []
     for tc in last["tool_calls"]:
@@ -73,12 +94,13 @@ def tools_node(state: State) -> dict:
         print(f" [tool] {name} ({args})")
         employee_id = args.get("employee_id")   
 
-        if employee_id and not id_was_given(employee_id, state["messages"]):
-            print(f" [guard] blocked invented ID {employee_id}") 
-            result = {"error": "The user has not given this employee ID. "
-                "Ask the user for their employee ID. Do not guess."}
+        problem = id_problem(employee_id, state, config) if employee_id else None
+        if problem:
+            print(f" [guard] blocked {employee_id}: {problem}") 
+            result = {"error": problem}
         else:
             result = TOOL_FUNCTIONS[name](**args)
+        
         tool_msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(result)})
     return {"messages": tool_msgs}
 
@@ -88,8 +110,7 @@ def nudge_node(state: State) -> dict:
     return {"messages": [{"role": "user", "content": "Please give your final answer to my question."}]}
 
 
-def approval_node(state: State) -> Command[Literal["tools", "llm"]]:
-    # Code before interrupt() runs again on resume, so keep it read-only.
+def approval_node(state: State, config: RunnableConfig) -> Command[Literal["tools", "llm"]]:    # Code before interrupt() runs again on resume, so keep it read-only.
     last = state["messages"][-1]
     print(" [approval] pausing for a human decision")
 
@@ -98,6 +119,8 @@ def approval_node(state: State) -> Command[Literal["tools", "llm"]]:
         name = tc["function"]["name"]
         args = json.loads(tc["function"]["arguments"])
         if name == "create_ticket":
+            if id_problem(args["employee_id"], state, config):
+                return Command(goto="tools") 
             open_tickets = find_open_tickets(args["employee_id"], args["category"])
         else:
             open_tickets = []
