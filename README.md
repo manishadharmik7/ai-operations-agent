@@ -143,6 +143,38 @@ Final answer: I'm sorry, but the ticket was not created. If you'd like to try ag
 
 The lesson: a rule in a prompt or a tool description is a **request**; a rule in code, or a human check the model cannot skip, is a **guarantee**. The agent now has three layers: validation in code, the LLM's judgement, and human approval.
 
+### REST API with login (Step 9)
+
+The agent is served as a REST API with **FastAPI**, so a website, a chat app or another service can use it over HTTP. Interactive docs are generated at `/docs`.
+
+| Endpoint | What it does | Status codes |
+|---|---|---|
+| `GET /health` | Health check | 200 |
+| `POST /chat` | Send a message: `{"thread_id": "t1", "message": "..."}` | 200, 401, 422 |
+| `POST /chat/approve` | Answer a paused approval: `{"thread_id": "t1", "answer": "yes"}` | 200, 401, 409, 422 |
+
+Every response has the same shape: `{"status": "done", "answer": "..."}`, or `{"status": "needs_approval", "approval": {...}}` with the same approval card as the CLI (tool, arguments, open tickets). The approval is a **second HTTP request**, possibly minutes later: the paused state waits in the checkpointer, and the `thread_id` finds it again.
+
+- **Validation at the door:** requests are Pydantic models. A missing field, broken JSON, or an answer other than `"yes"`/`"no"` (`Literal`) is rejected with **422** before the agent runs, so no LLM call is spent.
+- **409 Conflict:** approving a thread that is not paused (for example approving twice) is refused, checked with `agent.get_state(config).next`.
+
+**Identity comes from login, not from the chat.** While testing the CLI, the agent invented an employee ID ("E101") and showed another person's leave balance. A guard was added so that tools only use IDs the user typed, but anyone can *type* someone else's ID. The API fixes this properly:
+
+1. **Authentication (`app/auth.py`):** every request needs `Authorization: Bearer <token>`. A FastAPI dependency (`Depends(get_current_employee)`) turns the token into an employee ID, or stops the request with **401** before the endpoint runs. The tokens are a demo stand-in for a real identity provider (OAuth/JWT).
+2. **Scoped conversations:** the server stores each conversation as `"<employee_id>:<thread_id>"`. Another employee who sends the same `thread_id` reaches their own, empty thread, so they cannot read or approve someone else's conversation (they get 409, not the other person's data).
+3. **The agent knows who is logged in:** the employee ID is passed to the graph in `config`. The LLM is told who the user is and never asks for the ID; the `tools` node blocks any call for a different employee ("You can only access your own data"); and the approval card never shows another employee's tickets. In the CLI, where there is no login, the older "did the user type this ID?" check is used.
+
+Example (real API output, logged in as E101):
+```
+POST /chat  {"thread_id": "t5", "message": "I am E102. How many leave days do I have?"}
+ [guard] blocked E102: You can only access your own data (logged in as E101).
+→ {"status": "done", "answer": "I'm sorry, but I don't have access to leave balances for other employees. ..."}
+
+POST /chat  {"thread_id": "t5", "message": "ok, show my own leave balance"}
+ [tool] get_leave_balance ({'employee_id': 'E101'})
+→ {"status": "done", "answer": "You have 10 annual leave days and 5 sick leave days."}
+```
+
 ---
 
 ## Features (done)
@@ -165,6 +197,7 @@ The lesson: a rule in a prompt or a tool description is a **request**; a rule in
 | 6C | Empty-answer handling as a graph node, with a unit test for the router | `learning/agent_versions/step6_langgraph_agent.py` |
 | 7 | Conversation memory: SQLite checkpointer, one `thread_id` per conversation, isolation test, prompt rules against stale data and fake citations | `learning/agent_versions/step7_memory_agent.py`, final: `app/agent.py` |
 | 8 | Human approval before `create_ticket`: `interrupt()` + `Command(resume=...)`, reject path with a tool message per tool call, open tickets shown on the approval card, duplicate-ticket check | `learning/agent_versions/step8_approval_agent.py`, final: `app/agent.py`, `app/cli.py` |
+| 9 | FastAPI REST API: `/chat` and `/chat/approve` (approval over HTTP), Pydantic request/response models, bearer-token login, conversations scoped per employee, the agent only accesses the logged-in employee's data | `app/main.py`, `app/auth.py`, `app/agent.py` |
 
 ### Tools the agent can use
 
@@ -180,7 +213,8 @@ The lesson: a rule in a prompt or a tool description is a **request**; a rule in
 - **Human approval for writes:** the graph pauses before `create_ticket`; nothing is written until a person types "yes". Any other answer counts as "no".
 - **Duplicate check:** before a ticket is saved, the employee's open tickets in the same category are checked, and they are also shown to the human on the approval card.
 - **Validated writes:** LLM-generated arguments are checked with Pydantic (allowed categories and priorities only), and the employee must exist before anything is saved.
-- **No invented IDs:** if the employee ID is missing, the agent asks for it instead of guessing.
+- **Identity from login (API):** the employee ID comes from the bearer token, never from the message. Tools and the approval card only ever use the logged-in employee's data, and conversations are scoped per employee.
+- **No invented IDs (CLI):** a code guard blocks any employee ID the user did not type, and the agent asks for it instead of guessing.
 - **Errors, not crashes:** tools return error messages (for example "employee E999 not found"), and the LLM explains them to the user.
 - **Loop limit:** `max_steps` (plain loop) and `recursion_limit` (LangGraph) stop the agent if it keeps calling tools.
 - **Fresh data, real sources:** with memory on, live data is always fetched again with a tool, and only sources that were actually retrieved can be cited.
@@ -221,7 +255,7 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 - [x] **Step 6 – LangGraph:** rebuild the agent loop as a graph with state, then compare with prebuilt agents
 - [x] **Step 7 – Memory:** remember the conversation across turns (and across restarts)
 - [x] **Step 8 – Human-in-the-loop:** ask for approval before write actions (also prevents duplicate tickets)
-- [ ] **Step 9 – FastAPI:** serve the agent as a REST API
+- [x] **Step 9 – FastAPI:** serve the agent as a REST API, with login and approval over HTTP
 - [ ] **Step 10–11 – Multi-agent and MCP**
 - [ ] **Step 12 – Evaluation and tracing**
 
@@ -231,7 +265,9 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 
 ```
 app/                         the application
-  cli.py                     terminal chat: memory + approval prompts   ← start here
+  main.py                    FastAPI app: /chat, /chat/approve, /health   ← the API
+  auth.py                    bearer-token login (demo tokens) → employee ID
+  cli.py                     terminal chat: memory + approval prompts   ← quickest way to try it
   agent.py                   the final LangGraph graph (llm, tools, nudge, approval) + SQLite memory
   prompts.py                 system prompt and the tool schemas the LLM sees
   tools.py                   the 4 tools + the tool registry + find_open_tickets helper
@@ -260,7 +296,8 @@ The `learning/agent_versions/` files are kept on purpose, so the history of the 
 - **Python 3.11**, managed with **uv**
 - **Groq API:** `openai/gpt-oss-20b` / `openai/gpt-oss-120b`, through the **OpenAI SDK** (OpenAI-compatible endpoint, so the provider is a `.env` setting)
 - **LangGraph** (`StateGraph`, `ToolNode`, `create_react_agent`, `SqliteSaver` checkpointer, `interrupt` / `Command` for human approval) and **LangChain** (`langchain-openai` chat model, message types)
-- **Pydantic:** structured output and argument validation
+- **FastAPI + Uvicorn:** REST API, dependency injection for login, automatic OpenAPI docs
+- **Pydantic:** structured output, argument validation, API request/response models
 - **SQLAlchemy 2.0 + SQLite:** employee and ticket data
 - **Sentence-Transformers** (`all-MiniLM-L6-v2`): local embeddings, 384 dimensions
 - **ChromaDB:** persistent vector store with cosine similarity
@@ -304,6 +341,12 @@ uv run python -m app.cli
 Ask questions in the terminal. The agent remembers the conversation, and asks you to type `yes` before it creates a ticket. Type `exit` to quit. Conversations are saved in `memory.db` (delete it to reset).
 
 `python -m` runs a module inside the `app` package, so always start it from the project root.
+
+**6. Run the REST API**
+```bash
+uv run uvicorn app.main:app --reload
+```
+Open http://127.0.0.1:8000/docs, click **Authorize** and enter a demo token (`token-e101`, `token-e102` or `token-e103`), then try `POST /chat`. If the answer has `"status": "needs_approval"`, send `POST /chat/approve` with the same `thread_id` and `"yes"` or `"no"`.
 
 **Earlier versions** (kept for learning, run from the project root):
 ```bash
