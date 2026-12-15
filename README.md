@@ -175,6 +175,44 @@ POST /chat  {"thread_id": "t5", "message": "ok, show my own leave balance"}
 → {"status": "done", "answer": "You have 10 annual leave days and 5 sick leave days."}
 ```
 
+### Multi-agent: supervisor + specialist agents (Step 10)
+
+One agent with one big prompt and every tool was split into a small team. A **supervisor** reads each new user message and routes it to a **specialist agent**:
+
+```
+START → supervisor ──► llm (as the IT, HR, Finance or general agent) ──► tools / approval / nudge / END
+```
+
+| Agent | Handles | Tools |
+|---|---|---|
+| `it` | laptops, VPN, passwords, printers, wifi, software | `search_runbooks`, `create_ticket`, `get_ticket_status` |
+| `hr` | leave, holidays, onboarding, work from home | the same 3 + `get_leave_balance` |
+| `finance` | salary, payslips, expenses, reimbursements | `search_runbooks`, `create_ticket`, `get_ticket_status` |
+| `general` | questions that need more than one team, or fit none | all 4 |
+
+- **Routing with structured output:** the supervisor is one small LLM call (temperature 0, JSON mode). Its reply is validated with a Pydantic model (`agent: Literal["it", "hr", "finance", "general"]`); any invalid reply falls back to `general` and is logged, so a bad route never crashes the graph.
+- **Once per user message:** the supervisor runs at the start of each turn, not on every LLM step, and the chosen team is kept in the graph state (`agent`). After a human approval, the graph resumes from the paused node, so the supervisor does not run again.
+- **One `llm` node, many agents:** each specialist is the same node with a different system prompt (`TEAM_PROMPTS[team]` + the shared `BASE_RULES`) and a different tool list (`TEAM_TOOLS[team]`). This keeps the graph small and every safety rule shared.
+- **Least privilege, enforced in code:** each agent only *sees* its own tools in the schema (a request to the LLM), and the `tools` node *blocks* any other tool name (a guarantee), the same way the ID guard works. For example, the IT agent cannot read leave balances.
+- **Mixed questions:** a message like "my VPN is broken, and how many leave days do I have?" needs two teams. The supervisor sends it to `general`, which has every tool, so both halves are answered. A larger system would split the question and merge the answers, at the cost of more LLM calls.
+- **Cost:** one extra small LLM call per user message (the supervisor).
+
+Example (real CLI output):
+```
+You: How many leave days do I have? I am E101.
+ [supervisor] → hr
+ [tool] get_leave_balance ({'employee_id': 'E101'})
+Agent: You have 10 annual leave days and 5 sick leave days remaining.
+
+You: My VPN is broken, and how many leave days do I have? I am E101.
+ [supervisor] → general
+ [tool] search_runbooks ({'query': 'VPN broken'})
+ [tool] get_leave_balance ({'employee_id': 'E101'})
+Agent: **VPN Issue** 1. Check your internet first ... (Source: vpn_issues.md)
+       **Leave Balance** Annual leave remaining: 10 days, Sick leave remaining: 5 days
+```
+A no-LLM test (`learning/test_team_tools.py`) shows the code guard working: the same `get_leave_balance` call is blocked for the IT agent ("The it agent cannot use get_leave_balance.") and runs for the HR agent.
+
 ---
 
 ## Features (done)
@@ -198,6 +236,7 @@ POST /chat  {"thread_id": "t5", "message": "ok, show my own leave balance"}
 | 7 | Conversation memory: SQLite checkpointer, one `thread_id` per conversation, isolation test, prompt rules against stale data and fake citations | `learning/agent_versions/step7_memory_agent.py`, final: `app/agent.py` |
 | 8 | Human approval before `create_ticket`: `interrupt()` + `Command(resume=...)`, reject path with a tool message per tool call, open tickets shown on the approval card, duplicate-ticket check | `learning/agent_versions/step8_approval_agent.py`, final: `app/agent.py`, `app/cli.py` |
 | 9 | FastAPI REST API: `/chat` and `/chat/approve` (approval over HTTP), Pydantic request/response models, bearer-token login, conversations scoped per employee, the agent only accesses the logged-in employee's data | `app/main.py`, `app/auth.py`, `app/agent.py` |
+| 10 | Multi-agent: a supervisor routes each message (structured output + Pydantic, fallback to `general`) to IT, HR, Finance or general agents, each with its own prompt and a least-privilege tool list enforced in the `tools` node | `app/agent.py`, `app/prompts.py`, `learning/test_supervisor.py`, `learning/test_team_tools.py` |
 
 ### Tools the agent can use
 
@@ -213,6 +252,7 @@ POST /chat  {"thread_id": "t5", "message": "ok, show my own leave balance"}
 - **Human approval for writes:** the graph pauses before `create_ticket`; nothing is written until a person types "yes". Any other answer counts as "no".
 - **Duplicate check:** before a ticket is saved, the employee's open tickets in the same category are checked, and they are also shown to the human on the approval card.
 - **Validated writes:** LLM-generated arguments are checked with Pydantic (allowed categories and priorities only), and the employee must exist before anything is saved.
+- **Least-privilege agents:** each specialist agent only sees its own tools, and the `tools` node blocks any other tool name in code (for example, the IT agent cannot read leave balances).
 - **Identity from login (API):** the employee ID comes from the bearer token, never from the message. Tools and the approval card only ever use the logged-in employee's data, and conversations are scoped per employee.
 - **No invented IDs (CLI):** a code guard blocks any employee ID the user did not type, and the agent asks for it instead of guessing.
 - **Errors, not crashes:** tools return error messages (for example "employee E999 not found"), and the LLM explains them to the user.
@@ -256,7 +296,8 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 - [x] **Step 7 – Memory:** remember the conversation across turns (and across restarts)
 - [x] **Step 8 – Human-in-the-loop:** ask for approval before write actions (also prevents duplicate tickets)
 - [x] **Step 9 – FastAPI:** serve the agent as a REST API, with login and approval over HTTP
-- [ ] **Step 10–11 – Multi-agent and MCP**
+- [x] **Step 10 – Multi-agent:** a supervisor routes to IT, HR and Finance agents with least-privilege tools
+- [ ] **Step 11 – MCP server:** expose the tools to any AI app
 - [ ] **Step 12 – Evaluation and tracing**
 
 ---
@@ -268,8 +309,8 @@ app/                         the application
   main.py                    FastAPI app: /chat, /chat/approve, /health   ← the API
   auth.py                    bearer-token login (demo tokens) → employee ID
   cli.py                     terminal chat: memory + approval prompts   ← quickest way to try it
-  agent.py                   the final LangGraph graph (llm, tools, nudge, approval) + SQLite memory
-  prompts.py                 system prompt and the tool schemas the LLM sees
+  agent.py                   the final LangGraph graph (supervisor, llm, tools, nudge, approval) + SQLite memory
+  prompts.py                 supervisor prompt, team prompts + shared rules, team tool lists, tool schemas
   tools.py                   the 4 tools + the tool registry + find_open_tickets helper
   llm_client.py              LLM connection (provider, model and key from .env)
   database.py, seed.py       SQLite models and sample data

@@ -2,23 +2,24 @@
 
 Merged from learning/agent_versions/ (step6 nodes, step7 checkpointer, step8 approval).
 
-    START → llm ──route──► create_ticket?  → approval ──yes──► tools → llm
-                      │                              └──no───► llm
-                      ├──► other tool calls → tools → llm
-                      ├──► empty answer     → nudge → llm
-                      └──► final answer     → END
+    START → supervisor -> llm ──route──► create_ticket?  → approval ──yes──► tools → llm
+                            │                              └──no───► llm
+                            ├──► other tool calls → tools → llm
+                            ├──► empty answer     → nudge → llm
+                            └──► final answer     → END
 """
 import json
 import operator
 import sqlite3
 from typing import Annotated, Literal, TypedDict
+from pydantic import BaseModel, ValidationError
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
 from app.llm_client import LLM_MODEL, client
-from app.prompts import SYSTEM_PROMPT, TOOL_SCHEMAS
+from app.prompts import BASE_RULES, SUPERVISOR_PROMPT, TEAM_PROMPTS, TEAM_TOOLS, TOOL_SCHEMAS
 from app.tools import TOOL_FUNCTIONS, find_open_tickets
 from langchain_core.runnables import RunnableConfig
 
@@ -31,6 +32,10 @@ REJECTED_MESSAGE = (
 
 class State(TypedDict):
     messages: Annotated[list, operator.add]
+    agent : str  # ← NEW: "it" / "hr" / "finance" / "general"
+
+class Route(BaseModel):
+    agent: Literal['it', 'hr', 'finance', 'general']
 
 
 def id_was_given(employee_id: str, messages: list) -> bool:
@@ -55,8 +60,45 @@ def id_problem(employee_id: str , state: State , config: RunnableConfig) -> str 
 
 # ---------- nodes ----------
 
+def supervisor_node(state: State) -> dict: 
+    # 1. the text of the latest user message
+    question = ""
+
+    for msg in reversed(state['messages']):
+        if msg["role"] == "user" :
+            question = msg["content"]
+            break  
+
+    # 2. ask the LLM to classify (once, after the loop)
+    system = SUPERVISOR_PROMPT
+    messages = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": question}
+    ]
+    response = client.chat.completions.create(
+                model=LLM_MODEL,
+                messages=messages,
+                temperature=0,
+                response_format={"type": "json_object"}  
+        )
+    reply = response.choices[0].message.content
+
+    # 3. validate; anything wrong → the safe fallback
+    try:
+        agent = Route.model_validate_json(reply).agent
+    except ValidationError:
+        print(f" [supervisor] invalid reply, using general: {reply}")
+        agent = 'general'
+
+    print(f" [supervisor] → {agent}") 
+    return {"agent": agent}
+
+
 def llm_node(state: State, config: RunnableConfig) -> dict:
-    system = SYSTEM_PROMPT
+    team = state.get("agent", "general")     # .get: old saved threads have no "agent" yet
+    print(f" [llm] team = {team}")
+    system = TEAM_PROMPTS[team] + BASE_RULES   
+    team_tools = [t for t in TOOL_SCHEMAS if t["function"]["name"] in TEAM_TOOLS[team] ]    
     logged_in = config["configurable"].get("employee_id")
 
     if logged_in:
@@ -67,7 +109,7 @@ def llm_node(state: State, config: RunnableConfig) -> dict:
     response = client.chat.completions.create(
         model=LLM_MODEL,
         messages=messages,
-        tools=TOOL_SCHEMAS,
+        tools=team_tools,
         temperature=0,
     )
     msg = response.choices[0].message
@@ -87,6 +129,7 @@ def llm_node(state: State, config: RunnableConfig) -> dict:
 
 def tools_node(state: State , config: RunnableConfig) -> dict:
     last = state["messages"][-1]
+    team = state.get("agent", "general")
     tool_msgs = []
     for tc in last["tool_calls"]:
         name = tc["function"]["name"]
@@ -95,11 +138,16 @@ def tools_node(state: State , config: RunnableConfig) -> dict:
         employee_id = args.get("employee_id")   
 
         problem = id_problem(employee_id, state, config) if employee_id else None
-        if problem:
-            print(f" [guard] blocked {employee_id}: {problem}") 
+
+        if name not in TEAM_TOOLS[team]:                       # 1. wrong team → block
+            print(f" [guard] {team} agent blocked from {name}")
+            result = {"error": f"The {team} agent cannot use {name}."}
+        elif problem:                                          # 2. wrong employee → block
+            print(f" [guard] blocked {employee_id}: {problem}")
             result = {"error": problem}
-        else:
+        else:                                                 
             result = TOOL_FUNCTIONS[name](**args)
+
         
         tool_msgs.append({"role": "tool", "tool_call_id": tc["id"], "content": json.dumps(result)})
     return {"messages": tool_msgs}
@@ -158,11 +206,13 @@ def route(state: State) -> str:
 
 def build_graph() -> StateGraph:
     graph = StateGraph(State)
+    graph.add_node("supervisor", supervisor_node)    
     graph.add_node("llm", llm_node)
     graph.add_node("tools", tools_node)
     graph.add_node("nudge", nudge_node)
     graph.add_node("approval", approval_node)
-    graph.add_edge(START, "llm")
+    graph.add_edge(START, "supervisor")
+    graph.add_edge('supervisor', "llm")
     graph.add_conditional_edges("llm", route, ["tools", "approval", "nudge", END])
     graph.add_edge("tools", "llm")
     graph.add_edge("nudge", "llm")

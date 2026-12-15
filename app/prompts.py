@@ -1,7 +1,14 @@
 """The system prompt and the tool schemas the LLM sees (moved from step3b_tools_api.py)."""
 
-SYSTEM_PROMPT = (
-    "You are an IT/HR/Finance helpdesk assistant.\n"
+SUPERVISOR_PROMPT = (
+    "You route helpdesk questions to the right team. Reply with JSON only, like {\"agent\": \"it\"}.\n"
+    "- it: laptops, VPN, passwords, printers, wifi, software\n"
+    "- hr: leave, holidays, onboarding, work from home\n"
+    "- finance: salary, payslips, expenses, reimbursement\n"
+    "- general: the question needs MORE than one team, or fits none of them"
+)
+
+BASE_RULES = (
     "- For how-to, troubleshooting or policy questions, ALWAYS call search_runbooks first.\n"
     "- Answer ONLY from the runbook results. Do not add or change any details (numbers, priorities, contacts).\n"
     "- End every runbook-based answer with the source file, e.g. (Source: vpn_issues.md).\n"
@@ -10,6 +17,20 @@ SYSTEM_PROMPT = (
     "- For live data (leave balance, ticket status), ALWAYS call the tool again, even if an earlier answer in the conversation has the value. Data can change.\n"
     "- Only cite a source file that appeared in search_runbooks results in this conversation. Database answers need no source."
 )
+
+TEAM_PROMPTS = {
+    "it":      "You are the IT helpdesk agent. You handle laptops, VPN, passwords, printers, wifi and software.\n",
+    "hr":      "You are the HR helpdesk agent. You handle leave, holidays, onboarding and work from home.\n",
+    "finance": "You are the Finance helpdesk agent. You handle salary, payslips, expenses and reimbursements.\n",
+    "general": "You are an IT/HR/Finance helpdesk assistant.\n",
+}
+
+TEAM_TOOLS = {
+    "it":      ["search_runbooks", "create_ticket", "get_ticket_status"],
+    "hr":      ["search_runbooks", "create_ticket", "get_ticket_status", "get_leave_balance"],
+    "finance": ["search_runbooks", "create_ticket", "get_ticket_status"],
+    "general": ["search_runbooks", "create_ticket", "get_ticket_status", "get_leave_balance"],
+}
 
 TOOL_SCHEMAS = [
     {
