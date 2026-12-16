@@ -91,6 +91,7 @@ def get_ticket_status(ticket_id: int) -> dict:
             return {"error" : f"ticket with id {ticket_id} not found"}
         return {
             "ticket_id":ticket.id,
+            "employee_id": ticket.employee_id,      
             "description":ticket.description,
             "category":ticket.category,
             "status":ticket.status,
