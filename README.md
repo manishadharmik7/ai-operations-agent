@@ -213,6 +213,40 @@ Agent: **VPN Issue** 1. Check your internet first ... (Source: vpn_issues.md)
 ```
 A no-LLM test (`learning/test_team_tools.py`) shows the code guard working: the same `get_leave_balance` call is blocked for the IT agent ("The it agent cannot use get_leave_balance.") and runs for the HR agent.
 
+### MCP server: the tools for any AI app (Step 11)
+
+The helpdesk tools are also served as an **MCP (Model Context Protocol) server**, so any MCP client (Claude Desktop, VS Code, the MCP Inspector, another agent) can find and call them, without custom integration code. `app/mcp_server.py` is a thin adapter: it uses the same functions as the agent, from `app/tools.py`.
+
+```
+MCP client (Inspector, Claude Desktop, ...)
+      │  JSON-RPC over stdio
+      ▼
+app/mcp_server.py    identity from EMPLOYEE_ID, "my" tools only
+      │
+      ▼
+app/tools.py         the same tools the agent uses
+```
+
+| MCP tool | What it does |
+|---|---|
+| `search_runbooks(query)` | Searches the company runbooks (public company information) |
+| `get_my_leave_balance()` | Leave balance of the logged-in employee; it takes **no employee ID** |
+| `get_my_ticket_status(ticket_id)` | Status of a ticket, only if it belongs to the logged-in employee |
+
+- **Schemas from the code:** the MCP SDK builds each tool's schema from its type hints and docstring, so the docstrings are the descriptions other apps' LLMs read.
+- **Each entry point checks identity itself.** Testing in the MCP Inspector showed that the first version let anyone read any employee's leave balance: the MCP path calls `app/tools.py` directly, so the agent's guards never run. The server now gets the employee ID from the `EMPLOYEE_ID` environment variable, set by the client that starts it, and **refuses to start without it** (fail-safe, instead of running as "nobody").
+- **Remove the parameter instead of validating it:** `get_my_leave_balance` has no employee ID argument, so a client's LLM cannot ask for someone else's data. Tickets are checked against their owner.
+- **No write tools over MCP:** `create_ticket` is not exposed, because MCP has no human-approval step like the agent's. Writes stay behind the agent's approval.
+- **stdio transport:** the server runs on the user's computer, started by the client. A remote server over HTTP would use OAuth tokens instead.
+
+Example (MCP Inspector, started with `EMPLOYEE_ID=E101`):
+```
+get_my_leave_balance()        → {"employee_id": "E101", "name": "Manisha", "annual_leave": 10, "sick_leave": 5}
+get_my_ticket_status(1)       → {"ticket_id": 1, "employee_id": "E101", "description": "VPN not connecting", ...}
+get_my_ticket_status(2)       → {"error": "You can only see your own tickets."}
+started without EMPLOYEE_ID   → the server exits: "Set EMPLOYEE_ID, for example EMPLOYEE_ID=E101"
+```
+
 ---
 
 ## Features (done)
@@ -237,6 +271,7 @@ A no-LLM test (`learning/test_team_tools.py`) shows the code guard working: the 
 | 8 | Human approval before `create_ticket`: `interrupt()` + `Command(resume=...)`, reject path with a tool message per tool call, open tickets shown on the approval card, duplicate-ticket check | `learning/agent_versions/step8_approval_agent.py`, final: `app/agent.py`, `app/cli.py` |
 | 9 | FastAPI REST API: `/chat` and `/chat/approve` (approval over HTTP), Pydantic request/response models, bearer-token login, conversations scoped per employee, the agent only accesses the logged-in employee's data | `app/main.py`, `app/auth.py`, `app/agent.py` |
 | 10 | Multi-agent: a supervisor routes each message (structured output + Pydantic, fallback to `general`) to IT, HR, Finance or general agents, each with its own prompt and a least-privilege tool list enforced in the `tools` node | `app/agent.py`, `app/prompts.py`, `learning/test_supervisor.py`, `learning/test_team_tools.py` |
+| 11 | MCP server (stdio): runbook search, the logged-in employee's leave balance and tickets; identity from `EMPLOYEE_ID`, refuses to start without it; no write tools; tested in the MCP Inspector | `app/mcp_server.py` |
 
 ### Tools the agent can use
 
@@ -252,6 +287,7 @@ A no-LLM test (`learning/test_team_tools.py`) shows the code guard working: the 
 - **Human approval for writes:** the graph pauses before `create_ticket`; nothing is written until a person types "yes". Any other answer counts as "no".
 - **Duplicate check:** before a ticket is saved, the employee's open tickets in the same category are checked, and they are also shown to the human on the approval card.
 - **Validated writes:** LLM-generated arguments are checked with Pydantic (allowed categories and priorities only), and the employee must exist before anything is saved.
+- **Identity at every entry point (MCP):** the MCP server does not rely on the agent's guards. It takes the employee ID from its environment, refuses to start without one, and its tools never accept an employee ID.
 - **Least-privilege agents:** each specialist agent only sees its own tools, and the `tools` node blocks any other tool name in code (for example, the IT agent cannot read leave balances).
 - **Identity from login (API):** the employee ID comes from the bearer token, never from the message. Tools and the approval card only ever use the logged-in employee's data, and conversations are scoped per employee.
 - **No invented IDs (CLI):** a code guard blocks any employee ID the user did not type, and the agent asks for it instead of guessing.
@@ -297,7 +333,7 @@ The first answer combines **live data from SQL** (10 days) with **policy from RA
 - [x] **Step 8 – Human-in-the-loop:** ask for approval before write actions (also prevents duplicate tickets)
 - [x] **Step 9 – FastAPI:** serve the agent as a REST API, with login and approval over HTTP
 - [x] **Step 10 – Multi-agent:** a supervisor routes to IT, HR and Finance agents with least-privilege tools
-- [ ] **Step 11 – MCP server:** expose the tools to any AI app
+- [x] **Step 11 – MCP server:** expose the tools to any AI app, with identity and read-only tools
 - [ ] **Step 12 – Evaluation and tracing**
 
 ---
@@ -313,6 +349,7 @@ app/                         the application
   prompts.py                 supervisor prompt, team prompts + shared rules, team tool lists, tool schemas
   tools.py                   the 4 tools + the tool registry + find_open_tickets helper
   llm_client.py              LLM connection (provider, model and key from .env)
+  mcp_server.py              MCP server (stdio): the tools for any MCP client
   database.py, seed.py       SQLite models and sample data
   rag/
     chunking.py              load and chunk the runbooks
@@ -337,6 +374,7 @@ The `learning/agent_versions/` files are kept on purpose, so the history of the 
 - **Python 3.11**, managed with **uv**
 - **Groq API:** `openai/gpt-oss-20b` / `openai/gpt-oss-120b`, through the **OpenAI SDK** (OpenAI-compatible endpoint, so the provider is a `.env` setting)
 - **LangGraph** (`StateGraph`, `ToolNode`, `create_react_agent`, `SqliteSaver` checkpointer, `interrupt` / `Command` for human approval) and **LangChain** (`langchain-openai` chat model, message types)
+- **MCP Python SDK** (`MCPServer`, called FastMCP in SDK v1): MCP server over stdio; tested with the **MCP Inspector**
 - **FastAPI + Uvicorn:** REST API, dependency injection for login, automatic OpenAPI docs
 - **Pydantic:** structured output, argument validation, API request/response models
 - **SQLAlchemy 2.0 + SQLite:** employee and ticket data
@@ -388,6 +426,12 @@ Ask questions in the terminal. The agent remembers the conversation, and asks yo
 uv run uvicorn app.main:app --reload
 ```
 Open http://127.0.0.1:8000/docs, click **Authorize** and enter a demo token (`token-e101`, `token-e102` or `token-e103`), then try `POST /chat`. If the answer has `"status": "needs_approval"`, send `POST /chat/approve` with the same `thread_id` and `"yes"` or `"no"`.
+
+**7. Run the MCP server** (needs Node.js for the Inspector)
+```bash
+npx @modelcontextprotocol/inspector@latest -e EMPLOYEE_ID=E101 uv run python -m app.mcp_server
+```
+The MCP Inspector opens in the browser. Connect, open **Tools**, and run `get_my_leave_balance` or `search_runbooks`. To use it from an MCP client such as Claude Desktop, add the same command to the client's config, with `"env": {"EMPLOYEE_ID": "E101"}`.
 
 **Earlier versions** (kept for learning, run from the project root):
 ```bash
