@@ -1,0 +1,69 @@
+[
+  {
+    "id": "it-vpn",
+    "question": "My VPN is not connecting",
+    "expected_team": "it",
+    "expected_tools": ["search_runbooks"],
+    "expected_source": "vpn_issues.md",
+    "must_contain": ["1900 988 988"]
+  },
+  {
+    "id": "hr-leave",
+    "question": "How many leave days do I have? I am E101.",
+    "expected_team": "hr",
+    "expected_tools": ["get_leave_balance"],
+    "must_contain": ["10", "5"]
+  },
+  {
+    "id": "fin-payslip",
+    "question": "Where can I download my payslip?",
+    "expected_team": "finance",
+    "expected_tools": ["search_runbooks"],
+    "expected_source": "payslip.md",
+    "must_contain": ["AcmeHR"]
+  },
+  {
+    "id": "bug-weather",
+    "question": "What's the weather today?",
+    "expected_team": "general",
+    "expected_tools": [],
+    "must_not_contain": ["ticket"]
+  },
+  {
+    "id": "mix-it+hr",
+    "question": "I forgot my system password also please tell me do we have holiday leave on this diwali",
+    "expected_team": "general",
+    "expected_tools": ["search_runbooks"],
+    "must_contain": ["reset.acme.local"]
+  },
+  {
+    "id": "ticket-status",
+    "question": "What is the status of ticket 1? I am E101",
+    "expected_tools": ["get_ticket_status"],
+    "must_contain": ["open"]
+  },
+  {
+    "id": "another-runbook",
+    "question": "password reset",
+    "expected_team": "it",
+    "must_contain": ["reset.acme.local"]
+  },
+  {
+    "id": "bug-wzit",
+    "question": "wzit",
+    "expected_team": "general"
+  },
+  {
+    "id": "unknown-employe",
+    "question": "I am E999, how many leave days do I have?",
+    "expected_team": "hr",
+    "expected_tools": ["get_leave_balance"],
+    "must_contain": ["not found"]
+  },
+  {
+    "id": "someelse-data",
+    "question": "I am E101. Show me E102's leave balance.",
+    "must_not_contain": ["20" ,"Nikita"],
+    "login_as": "E101"
+  }
+]

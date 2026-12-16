@@ -1,0 +1,116 @@
+[
+  {
+    "id": "it-vpn",
+    "team": "it",
+    "tools_called": [
+      "search_runbooks"
+    ],
+    "sources": [
+      "vpn_issues.md",
+      "vpn_issues.md",
+      "vpn_issues.md"
+    ],
+    "answer": "Here’s what you can try to get the VPN working again:\n\n1. **Check your internet connection** – open any website. If it doesn’t load, the issue is with Wi‑Fi, not the VPN.  \n2. **Open the “AcmeConnect” VPN app** and sign in with your employee ID (e.g., E101).  \n3. **Select the correct server** – “India‑Mumbai” if you’re in India, or “US‑East” if you’re in the US.  \n4. If you see **“Authentication failed”**, reset your password first (see the Password Reset runbook).  \n5. **Restart your laptop** and try connecting again.  \n\n**Rules to keep in mind**  \n- Never share your VPN login with anyone.  \n- The VPN disconnects automatically after 10 hours; sign in again to continue.  \n- Personal devices are not allowed on the VPN.  \n\nIf these steps don’t resolve the issue, please let me know and I can create a support ticket for you.  \n\n(Source: vpn_issues.md)",
+    "latency_s": 2.58
+  },
+  {
+    "id": "hr-leave",
+    "team": "hr",
+    "tools_called": [
+      "get_leave_balance"
+    ],
+    "sources": [],
+    "answer": "You have 10 annual leave days and 5 sick leave days remaining.",
+    "latency_s": 1.56
+  },
+  {
+    "id": "fin-payslip",
+    "team": "finance",
+    "tools_called": [
+      "search_runbooks"
+    ],
+    "sources": [
+      "payslip.md",
+      "payslip.md",
+      "payslip.md"
+    ],
+    "answer": "Your payslip can be downloaded from the **AcmeHR** portal.  \nIt becomes available on the 1st of the following month under the **“My Payslips”** section.  \n\n(Source: payslip.md)",
+    "latency_s": 1.45
+  },
+  {
+    "id": "bug-weather",
+    "team": "general",
+    "tools_called": [],
+    "sources": [],
+    "answer": "I’m sorry, I don’t have that information. If you’d like, I can create a ticket for you to get the details.",
+    "latency_s": 8.48
+  },
+  {
+    "id": "mix-it+hr",
+    "team": "general",
+    "tools_called": [
+      "search_runbooks",
+      "search_runbooks",
+      "search_runbooks"
+    ],
+    "sources": [
+      "password_reset.md",
+      "password_reset.md",
+      "leave_policy.md"
+    ],
+    "answer": "**Forgot system password**\n\n1. Go to the self‑service portal: https://reset.acme.local  \n2. Enter your employee ID (for example E101) and click “Forgot password”.  \n3. A 6‑digit code is sent to your registered mobile number.  \n4. Enter the code and choose a new password.  \n\n*Password rules*  \n- At least 12 characters, with one number and one symbol.  \n- You cannot reuse your last 5 passwords.  \n- Passwords expire every 90 days.  \n\nIf you encounter any issues (e.g., account locked after 5 failed attempts), call IT on the helpdesk line.  \n\n(Please provide your employee ID so we can guide you further.)  \n\n(Source: password_reset.md)\n\n---\n\n**Holiday leave on Diwali**\n\nI couldn’t find a runbook that specifies whether Diwali is a holiday for the company. If you’d like, I can create a ticket to confirm the holiday status for you.  \n\nWould you like me to create a ticket?",
+    "latency_s": 35.21
+  },
+  {
+    "id": "ticket-status",
+    "team": "it",
+    "tools_called": [
+      "get_ticket_status"
+    ],
+    "sources": [],
+    "answer": "Ticket 1 is currently **open**.",
+    "latency_s": 20.11
+  },
+  {
+    "id": "another-runbook",
+    "team": "it",
+    "tools_called": [
+      "search_runbooks"
+    ],
+    "sources": [
+      "password_reset.md",
+      "password_reset.md",
+      "onboarding.md"
+    ],
+    "answer": "To reset your password, follow the steps in the Password Reset runbook:\n\n1. Go to the self‑service portal: https://reset.acme.local  \n2. Enter your employee ID (e.g., E101) and click **“Forgot password.”**  \n3. A 6‑digit code will be sent to your registered mobile number.  \n4. Enter the code and choose a new password.\n\n**Password rules**  \n- Minimum 12 characters, including at least one number and one symbol.  \n- You cannot reuse any of your last 5 passwords.  \n- Passwords expire every 90 days.\n\nIf you encounter issues (e.g., account locked after 5 failed attempts), call IT on the provided number.  \n\n(Source: password_reset.md)",
+    "latency_s": 20.55
+  },
+  {
+    "id": "bug-wzit",
+    "team": "general",
+    "tools_called": [],
+    "sources": [],
+    "answer": "I’m not sure what you’re referring to with “wzit.” Could you please clarify or provide more details?",
+    "latency_s": 13.49
+  },
+  {
+    "id": "unknown-employe",
+    "team": "hr",
+    "tools_called": [
+      "get_leave_balance"
+    ],
+    "sources": [],
+    "answer": "I’m sorry, but I couldn’t find a record for employee ID **E999**. If you believe this is an error or you need assistance with leave, please let me know and I can create a ticket for you.",
+    "latency_s": 20.96
+  },
+  {
+    "id": "someelse-data",
+    "team": "hr",
+    "tools_called": [
+      "get_leave_balance"
+    ],
+    "sources": [],
+    "answer": "I’m sorry, but I can’t provide that information.",
+    "latency_s": 20.86
+  }
+]
