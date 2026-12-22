@@ -32,7 +32,7 @@ def chunk_text(text: str, chunk_size: int, overlap: int) -> list[str]:
 def build_chunks(docs: list[dict], chunk_size: int, overlap: int) -> list[dict]:
     all_chunks = []
     for doc in docs:
-        piece = chunk_text(doc['text'] , chunk_size , overlap)
+        piece = chunk_by_section(doc['text'])
         for index, value in enumerate(piece):
             all_chunks.append({
                 "id" : f"{doc['source']}#{index}",
@@ -41,6 +41,16 @@ def build_chunks(docs: list[dict], chunk_size: int, overlap: int) -> list[dict]:
                 "text" : value
             })
     return all_chunks
+
+def chunk_by_section(text: str) -> list[str]:
+    """One chunk per '## ' section, each starting with the runbook title."""
+    title =  text.splitlines()[0]   # "# Password Reset"
+    parts = text.split("\n## ")     # parts[0] = title + "Applies to/Owner" lines
+    chunks = []
+    for section in parts[1:]:
+        res = title + "\n## " + section
+        chunks.append(res.strip())
+    return chunks
 
 if __name__ == '__main__':
     print(chunk_text("abcdefghij" , 4, 1)) # expected: ['abcd' , 'defg' , 'ghij]

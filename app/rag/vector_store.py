@@ -17,12 +17,16 @@ def get_collection():
     )
 
 def ingest() -> int:
-    collection  = get_collection()
+    try:
+        client.delete_collection(COLLECTION_NAME)   # start fresh: remove old chunks
+    except Exception:
+        pass                                        # first run: nothing to delete
+    collection = get_collection()
     docs = load_runbooks(RUNBOOK_DIR)
-    chunks = build_chunks(docs , CHUNK_SIZE , OVERLAP)
+    chunks = build_chunks(docs, CHUNK_SIZE, OVERLAP)
     ids = [c['id'] for c in chunks]
     texts = [c['text'] for c in chunks]
-    embeddings = model.encode(texts).tolist() # ← Chroma wants normal lists, not numpy
+    embeddings = model.encode(texts).tolist()       # Chroma wants normal lists, not numpy
     metadatas = [{"source": c['source'], "chunk_index": c["chunk_index"]} for c in chunks]
     collection.upsert(ids=ids, documents=texts, embeddings=embeddings, metadatas=metadatas)
     return collection.count()
@@ -52,14 +56,12 @@ def search_runbooks(question: str, k: int=3) -> list[dict]:
 if __name__ == "__main__":
     count = ingest()
     print("Chunks in DB:", count)
-
     for q in ["my laptop screen is broken",
               "how long is the guest wifi code valid",
               "I forgot my login"]:
-        print("\nQ:",q)
+        print("\nQ:", q)
         for hit in search_runbooks(q):
             print(f" {hit['score']} {hit['id']} | {hit['text'][:70]!r}")
-
 
         
 

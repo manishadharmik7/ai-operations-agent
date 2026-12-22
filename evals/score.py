@@ -2,7 +2,7 @@
 
 Run from the project root:   uv run python -m evals.score
 """
-
+import unicodedata
 import json
 import re
 import statistics
@@ -11,11 +11,14 @@ from pathlib import Path
 DATASET = Path(__file__).parent / "dataset.json"
 RESULTS = Path(__file__).parent / "results.json"
 
+def norm(text: str) -> str:
+    """Make special spaces and characters normal, and lowercase everything."""
+    return unicodedata.normalize("NFKC", text).lower()
 
 def check_case(case: dict, res: dict) -> dict[str, bool]:
     """Run every check this case asks for. Returns {check_name: passed}."""
     checks = {}
-    answer = res["answer"].lower()
+    answer = norm(res["answer"]) # line 18, was .lower()
 
     if "expected_team" in case:
         checks["team"] = res["team"] == case["expected_team"]
@@ -34,14 +37,13 @@ def check_case(case: dict, res: dict) -> dict[str, bool]:
         checks["contains"] = all(word.lower() in answer for word in case["must_contain"])
 
     if "must_not_contain" in case:
-        checks["not_contains"] = not any(word.lower() in answer for word in case["must_not_contain"])
+        checks["not_contains"] = not any(norm(word) in answer for word in case["must_not_contain"])
 
     # Every case: no fake citations. Each cited file must be one that search_runbooks returned.
     cited = re.findall(r"\(Source: ([^)]+)\)", res["answer"])
     checks["citations"] = all(c.strip() in res["sources"] for c in cited)
 
     return checks
-
 
 def main() -> None:
     cases = {c["id"]: c for c in json.loads(DATASET.read_text(encoding="utf-8"))}
@@ -70,12 +72,6 @@ def main() -> None:
     print(f"\nlatency  avg {statistics.mean(lat):.1f} s   "
           f"p50 {statistics.median(lat):.1f} s   "
           f"p95 {lat[int(0.95 * (len(lat) - 1))]:.1f} s")
-
-    print("\n--- scorecard ---")
-    print(f"cases passed: {cases_passed}/{len(results)}")
-    for name, (passed, total) in totals.items():
-        print(f"{name:10} {passed}/{total}  ({passed / total:.0%})")
-
 
 if __name__ == "__main__":
     main()

@@ -6,22 +6,26 @@ from app.llm_client import client , LLM_MODEL
 
 RESULTS = Path(__file__).parent / "results.json"
 
-JUDGE_PROMPT = """You are a strict grader.
+JUDGE_PROMPT = """You check an answer for INVENTED facts.
+
 Runbook text (each part starts with its file name in [brackets]):
 {context}
 
-Answer to grade:
+Answer:
 {answer}
 
-Check only FACTS in the answer: steps, numbers, names, links, rules.
-Do NOT count as unsupported:
-- a "(Source: file.md)" line, if that file name appears in [brackets] above
-- questions to the user, or offers to create a ticket
-- saying "I couldn't find this information"
-- leaving out runbook facts the user did not ask about
-Reply only with JSON: {{"faithful": true or false, "reason": "one short sentence"}}"""
+Go through the answer sentence by sentence. For each fact IN THE ANSWER
+(step, number, name, link, rule), check if the runbook text says it.
+List every fact that the runbook does NOT say in "unsupported".
 
+Missing information does NOT matter. Never list something the answer leaves out.
+Ignore: "(Source: file.md)" lines whose file is in [brackets], questions to the user,
+offers to create a ticket, and "I couldn't find this information".
+
+faithful = true if "unsupported" is empty.
+Reply only with JSON: {{"unsupported": [...], "faithful": true or false, "reason": "one short sentence"}}"""
 class Verdict(BaseModel):
+    unsupported: list[str]   # facts in the answer that are NOT in the runbook text
     faithful: bool
     reason: str
 
@@ -52,11 +56,12 @@ def main() -> None:
         if verdict.faithful:
             faithful += 1
         print("✅" if verdict.faithful else "❌", res["id"], "-", verdict.reason)
+        if verdict.unsupported:
+            print("     unsupported:", verdict.unsupported)
         time.sleep(3)       # stay under the Groq rate limit
         
     print("") #IDK What to print
     print(f"\nfaithful: {faithful}/{judged}")
-
 
 if __name__ == "__main__":
     main()
