@@ -28,22 +28,24 @@ def run_case(case: dict) -> dict:
     # print(json.dumps(result["messages"], indent=2, ensure_ascii=False))
 
     latency = time.perf_counter() - start
-    tools_called, sources = [], []
+    tools_called, sources, contexts = [], [], []
     for m in result["messages"]:
         if "tool_calls" in m:
             for tc in m["tool_calls"]:
                 tools_called.append(tc["function"]["name"])
-            
+
         if m['role'] == 'tool':
             data = json.loads(m["content"])  
             for hit in data.get("results", []):
-                sources.append(hit["source"])          
-
+                sources.append(hit["source"])  
+                contexts.append(f"[{hit['source']}]\n{hit['text']}")
+                    
     return {
         "id": case["id"],
         "team": result.get("agent"),
         "tools_called": tools_called,
         "sources": sources,
+        "contexts": contexts,
         "answer": result["messages"][-1]["content"],
         "latency_s": round(latency, 2),
     }
